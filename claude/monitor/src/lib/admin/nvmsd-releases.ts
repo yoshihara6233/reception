@@ -31,3 +31,31 @@ export function edgePkg(row: { pkg_format?: string | null; pkg_arch?: string | n
 export function nvmsdReleasePath(version: string, format: PkgFormat = DEFAULT_PKG_FORMAT, arch: PkgArch = DEFAULT_PKG_ARCH): string {
   return `releases/nvmsd-${version}-${format}-${arch}`
 }
+
+/**
+ * 署名（`nvmsupd1.<base64 マニフェスト>.<base64 署名>`）の中のマニフェストと、登録しようとしている
+ * 版・形式・CPU・実体の SHA-256 を照らす（2026-12-03・G・VMS の年 1 回の試験の所見 16）。
+ *
+ * 以前は署名を文字列として預かるだけだったので、同じファイルと署名を別の版の名前（例「13」）で登録できた。
+ * 拠点の G・VMS は署名の中の版と違うと断るので配っても当たらないが、運営が誤った版を目標版に選べてしまう。
+ * ここでは署名の正しさ（公開鍵での検証）は見ない — それは拠点の nvmsd の役目のまま。中身の食い違いだけを断る。
+ * マニフェスト方式でない署名（以前の形）は照らせないので通す（null）。
+ */
+export function manifestMismatch(
+  sig: string,
+  want: { version: string; format: string; arch: string; sha256: string },
+): string | null {
+  if (!sig.startsWith('nvmsupd1.')) return null
+  const part = sig.split('.')[1] ?? ''
+  let m: { version?: unknown; format?: unknown; arch?: unknown; sha256?: unknown }
+  try {
+    m = JSON.parse(Buffer.from(part, 'base64').toString('utf8'))
+  } catch {
+    return '署名の中身（マニフェスト）を読めません'
+  }
+  if (m.version !== want.version) return `版が署名と違います（署名は ${String(m.version)}）`
+  if (m.format !== undefined && m.format !== want.format) return `形式が署名と違います（署名は ${String(m.format)}）`
+  if (m.arch !== undefined && m.arch !== want.arch) return `CPU が署名と違います（署名は ${String(m.arch)}）`
+  if (typeof m.sha256 === 'string' && m.sha256.toLowerCase() !== want.sha256) return 'ファイルが署名と違います（SHA-256 が一致しません）'
+  return null
+}

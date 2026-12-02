@@ -85,7 +85,7 @@ export function ReleasesClient({ releases, edges }: { releases: Release[]; edges
         body: JSON.stringify({ version: v, sig, notes: notes.trim() || undefined, pkg_format: pkgFormat, pkg_arch: pkgArch }),
       })
       const j3 = await r3.json().catch(() => ({}))
-      if (!r3.ok) throw new Error(j3.error === 'version_exists' ? `この版の ${pkgFormat} / ${pkgArch} は登録済みです` : (j3.error ?? `登録失敗 ${r3.status}`))
+      if (!r3.ok) throw new Error(j3.error === 'version_exists' ? `この版の ${pkgFormat} / ${pkgArch} は登録済みです` : (j3.detail ?? j3.error ?? `登録失敗 ${r3.status}`))
 
       setMsg(`登録しました: ${v}・${pkgFormat} / ${pkgArch}（SHA-256 ${String(j3.sha256).slice(0, 12)}…）`)
       setFile(null); setSigFile(null); setVersion(''); setNotes('')
