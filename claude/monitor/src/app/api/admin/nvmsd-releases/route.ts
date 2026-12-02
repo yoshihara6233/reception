@@ -15,6 +15,7 @@ import { createSupabaseService } from '@/lib/supabase/server'
 import {
   NVMSD_RELEASES_BUCKET,
   NVMSD_VERSION_RE,
+  manifestMismatch,
   PKG_ARCHES,
   PKG_FORMATS,
   nvmsdReleasePath,
@@ -75,6 +76,20 @@ export async function POST(req: NextRequest) {
 
   const buf = Buffer.from(await blob.arrayBuffer())
   const sha256 = createHash('sha256').update(buf).digest('hex')
+
+  // 署名の中の版・形式・CPU・SHA-256 と食い違う登録を断る（所見 16）。拠点では断られて当たらない版が台帳に載るのを防ぐ
+  const mismatch = manifestMismatch(sig, { version, format: pkg_format, arch: pkg_arch, sha256 })
+  if (mismatch) {
+    // この版はまだ台帳に無いので、置いた実体も消しておく（残ると次の登録で取り違える）
+    await svc.storage.from(NVMSD_RELEASES_BUCKET).remove([path])
+    return NextResponse.json({ error: 'manifest_mismatch', detail: mismatch }, { status: 400 })
+  }
+  // 同じ実体を別の版で二重に載せない
+  const { data: same } = await svc.from('nvmsd_releases').select('version').eq('sha256', sha256).limit(1)
+  if (same && same.length > 0) {
+    await svc.storage.from(NVMSD_RELEASES_BUCKET).remove([path])
+    return NextResponse.json({ error: 'sha_exists', detail: `同じファイルが版 ${same[0].version} で登録済みです` }, { status: 409 })
+  }
 
   const { error: insErr } = await svc.from('nvmsd_releases').insert({
     version,
