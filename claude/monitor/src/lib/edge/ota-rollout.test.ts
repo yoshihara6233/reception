@@ -37,7 +37,57 @@ describe('sanitizeOtaRollout（接続仕様 §15）', () => {
   })
 })
 
+describe('sanitizeOtaRollout — 判断待ち（接続仕様 §15.4）', () => {
+  const PAUSED = { kind: 'drain', reason: 'cam-012 を 20 分で移しきれませんでした', actions: ['extend', 'force', 'abort'], decide_by: '2026-11-27T02:02:00Z' }
+
+  it('判断待ちを写す（余分な項目は写さない）', () => {
+    expect(sanitizeOtaRollout({ ...RUNNING, paused: { ...PAUSED, token: 'x' } })?.paused).toEqual(PAUSED)
+  })
+
+  it('知らない判断は捨て、知らない種類は拒否せず持つ・理由は 500 字まで', () => {
+    const p = sanitizeOtaRollout({ ...RUNNING, paused: { kind: 'teleport', reason: 'あ'.repeat(900), actions: ['extend', 'reboot', 3, 'retry'], decide_by: 'あとで' } })?.paused
+    expect(p).toEqual({ kind: 'teleport', reason: 'あ'.repeat(500), actions: ['extend', 'retry'] })
+  })
+
+  it('★形の崩れた判断待ちは省くだけ（申告全体は残す）', () => {
+    for (const bad of [null, 'x', 1, [], {}, { kind: '' }, { kind: 3, reason: 'x' }]) {
+      expect(sanitizeOtaRollout({ ...RUNNING, paused: bad })).toEqual(RUNNING)
+    }
+    expect(sanitizeOtaRollout({ ...RUNNING, paused: { kind: 'apply', actions: 'retry' } })?.paused).toEqual({ kind: 'apply', actions: [] })
+  })
+
+  it('判断待ちは進行中のときだけ（done・failed なら捨てる）', () => {
+    expect(sanitizeOtaRollout({ version: '1.0.1', state: 'done', done: 3, total: 3, paused: PAUSED })?.paused).toBeUndefined()
+    expect(sanitizeOtaRollout({ version: '1.0.1', state: 'failed', done: 1, total: 3, paused: PAUSED })?.paused).toBeUndefined()
+  })
+})
+
 describe('otaRolloutView', () => {
+  it('判断待ち: 札・理由・期限（日本時間）・選べる判断・拠点の画面で選ぶ案内', () => {
+    const v = otaRolloutView({
+      version: '1.0.1', state: 'running', phase: 'drain', node: 'node203', done: 1, total: 3,
+      paused: { kind: 'drain', reason: 'cam-012 を移しきれませんでした', actions: ['extend', 'force', 'abort'], decide_by: '2026-11-27T02:02:00Z' },
+    })
+    expect(v).toMatchObject({ tone: 'paused', badge: '1 台ずつ更新 判断待ち 1 / 3 台', detail: 'cam-012 を移しきれませんでした' })
+    expect(v.text).toBe('版 1.0.1 への更新が判断待ちです。3 台中 2 台目（node203）: カメラを他のサーバへ移しきれません。')
+    expect(v.guide).toContain('11/27 11:02 までに選ばれなければ、拠点が更新をやめて元に戻します。')
+    expect(v.guide).toContain('選べる判断: 延ばす・進める・やめる。')
+    expect(v.guide).toContain('拠点の画面（設定 › 基本 › バージョンアップ）で選んでください。')
+  })
+
+  it('判断待ち: 知らない種類・期限なし・判断なしでも案内は出す', () => {
+    const v = otaRolloutView({ version: '1.0.1', state: 'running', done: 0, total: 2, paused: { kind: 'teleport', actions: [] } })
+    expect(v.tone).toBe('paused')
+    expect(v.text).toContain('続けてよいか確認が要ります')
+    expect(v.detail).toBeNull()
+    expect(v.guide).toBe('拠点の画面（設定 › 基本 › バージョンアップ）で選んでください。')
+  })
+
+  it('始める前の点検の判断待ち', () => {
+    const v = otaRolloutView({ version: '1.0.1', state: 'running', done: 0, total: 2, paused: { kind: 'precheck', actions: ['force', 'abort'] } })
+    expect(v.text).toContain('始める前の点検で、移せないかもしれないカメラが見つかりました')
+  })
+
   it('進行中: 何台中の何台目で、何をしているか', () => {
     const v = otaRolloutView(sanitizeOtaRollout(RUNNING)!)
     expect(v).toMatchObject({ tone: 'running', badge: '1 台ずつ更新中 1 / 3 台', detail: null })

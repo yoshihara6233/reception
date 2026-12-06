@@ -146,6 +146,25 @@ describe('POST /api/edge/heartbeat — 順送りの自動更新の進み具合�
     expect(h.updates[0]).toMatchObject({ ota_rollout: null })
   })
 
+  it('判断待ち（§15.4）を写す', async () => {
+    const paused = { kind: 'drain', reason: 'cam-012 を移しきれませんでした', actions: ['extend', 'force', 'abort'], decide_by: '2026-11-27T02:02:00Z' }
+    const res = await post({ status: 'idle', capabilities: ['ota', 'ota_rollout'], ota_rollout: { ...RO, paused } })
+    expect(res.status).toBe(204)
+    expect(h.updates[0]).toMatchObject({ ota_rollout: { ...RO, paused } })
+  })
+
+  it('★形の崩れた判断待ちでも拒否しない（判断待ちだけ省き、進み具合は残す）', async () => {
+    const res = await post({ status: 'idle', capabilities: ['ota', 'ota_rollout'], ota_rollout: { ...RO, paused: { kind: 42, actions: 'all' } } })
+    expect(res.status).toBe(204)
+    expect(h.updates[0].ota_rollout).toEqual(RO)
+  })
+
+  it('終わった作業（done）に載った判断待ちは捨てる', async () => {
+    const done = { version: '1.0.1', state: 'done', done: 3, total: 3 }
+    await post({ status: 'idle', capabilities: ['ota', 'ota_rollout'], ota_rollout: { ...done, paused: { kind: 'drain', actions: ['abort'] } } })
+    expect(h.updates[0].ota_rollout).toEqual(done)
+  })
+
   it('★列が無い DB（migration の前）でも死活は落とさず、ほかの申告は残す', async () => {
     h.noRolloutColumns = true
     const res = await post({ status: 'idle', capabilities: ['ota'], ota_rollout: RO })
