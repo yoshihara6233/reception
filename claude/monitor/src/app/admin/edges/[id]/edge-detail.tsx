@@ -351,17 +351,19 @@ function OtaPanel({ edge }: { edge: EdgePayload }) {
  * 既定 02:00-05:00）はサーバ側判定なので、ここは値の置き場だけ。
  * 「今すぐ更新」は時間帯を無視する 1 回きりのフラグ（目標到達で自動解除）。
  */
-/** 順送りの自動更新の進み具合（§15）。言葉の決め方は lib/edge/ota-rollout.ts の 1 か所。 */
+/** 順送りの自動更新の進み具合（§15）・判断待ち（§15.4）。言葉の決め方は lib/edge/ota-rollout.ts の 1 か所。 */
 function OtaRolloutNote({ status }: { status: OtaRolloutStatus }) {
   const v = otaRolloutView(status)
+  // 判断待ちは警告色（拠点の管理者の判断が要る）。クラウドから判断を送るボタンは置かない（§15.2）
   const cls = v.tone === 'failed' ? 'border-red-200 bg-red-50 text-red-800'
     : v.tone === 'done' ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+    : v.tone === 'paused' ? 'border-amber-300 bg-amber-50 text-amber-900'
     : 'border-amber-200 bg-amber-50 text-amber-800'
   return (
     <div className={'mb-3 rounded border px-3 py-2 text-xs ' + cls} role="status">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{v.badge}</span>
-        {v.tone === 'running' && (
+        {(v.tone === 'running' || v.tone === 'paused') && (
           <progress className="h-1.5 w-32" value={status.done} max={status.total} aria-label="更新済みの台数" />
         )}
         {status.updated_at && (
@@ -372,6 +374,7 @@ function OtaRolloutNote({ status }: { status: OtaRolloutStatus }) {
       </div>
       <div className="mt-1">{v.text}</div>
       {v.detail && <div className="mt-1 break-words text-[11px] opacity-80">{v.detail}</div>}
+      {v.guide && <div className="mt-1 font-medium">{v.guide}</div>}
     </div>
   )
 }
