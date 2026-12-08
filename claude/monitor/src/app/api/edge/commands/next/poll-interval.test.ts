@@ -6,6 +6,8 @@ import { NextRequest } from 'next/server'
 const h = vi.hoisted(() => ({
   row: { pending_command: null, poll_fast_until: null } as Record<string, unknown>,
   video: { command: null as unknown, active: false },
+  missingColumn: false,
+  selects: [] as string[],
 }))
 
 vi.mock('@/lib/edge/device-auth', () => ({
@@ -16,9 +18,13 @@ vi.mock('@/lib/video/dispatch', () => ({
 }))
 vi.mock('@/lib/supabase/server', () => {
   const chain: Record<string, unknown> = {}
-  chain.select = () => chain
+  let cols = ''
+  chain.select = (c: string) => { cols = c; h.selects.push(c); return chain }
   chain.eq = () => chain
-  chain.single = async () => ({ data: h.row, error: null })
+  chain.single = async () =>
+    h.missingColumn && cols.includes('poll_fast_until')
+      ? { data: null, error: { code: '42703', message: 'column does not exist' } }
+      : { data: h.row, error: null }
   chain.insert = async () => ({ error: null })
   chain.update = () => chain
   chain.then = undefined
@@ -33,6 +39,8 @@ const soon = () => new Date(Date.now() + 60_000).toISOString()
 beforeEach(() => {
   h.row = { pending_command: null, poll_fast_until: null }
   h.video = { command: null, active: false }
+  h.missingColumn = false
+  h.selects = []
 })
 
 describe('X-GVMS-Poll-Interval', () => {
@@ -61,5 +69,14 @@ describe('X-GVMS-Poll-Interval', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ action: 'start_live' })
     expect(res.headers.get('x-gvms-poll-interval')).toBe('1000')
+  })
+  it('列の migration より先に配備されても、指示は取れて普段の 10000 を返す', async () => {
+    h.missingColumn = true
+    h.row = { pending_command: { action: 'start_live', request_id: 'r3', camera_id: 'c' } }
+    const res = await get()
+    expect(res.status).toBe(200)
+    expect(h.selects).toEqual(['pending_command, poll_fast_until', 'pending_command'])
+    h.row = { pending_command: null }
+    expect((await get()).headers.get('x-gvms-poll-interval')).toBe('10000')
   })
 })

@@ -33,11 +33,20 @@ export async function GET(req: NextRequest) {
   if (!edge) return NextResponse.json({ error: 'invalid device token' }, { status: 401 })
 
   const svc = createSupabaseService()
-  const { data, error } = await svc
+  let { data, error } = await svc
     .from('edge_devices')
     .select('pending_command, poll_fast_until')
     .eq('id', edge.id)
-    .single()
+    .single<{ pending_command: unknown; poll_fast_until?: string | null }>()
+  if (error?.code === '42703') {
+    // 列 poll_fast_until の migration より先に配備された (§16)。全拠点が指示を取れなくならないよう、
+    // 期限なし (普段 10 秒・視聴中と指示の受け渡しは 1 秒) で続ける
+    ;({ data, error } = await svc
+      .from('edge_devices')
+      .select('pending_command')
+      .eq('id', edge.id)
+      .single<{ pending_command: unknown; poll_fast_until?: string | null }>())
+  }
   if (error) return NextResponse.json({ error: dbErrorCode(error, '/api/edge/commands/next') }, { status: 500 })
 
   const cmd = data?.pending_command as { action?: string; request_id?: string } | null
