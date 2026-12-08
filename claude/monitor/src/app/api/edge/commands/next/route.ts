@@ -14,11 +14,16 @@
  * 枠が空のときは遠隔視聴の指示（GVMS_CLOUD_SPEC §5）を video_sessions から組み立てて
  * 返す（lib/video/dispatch.ts）。30 秒ごとの合図を複数セッションぶん流しても既存の
  * 指示と枠を奪い合わず、署名付きの送り先も DB に置かずに済む。
+ *
+ * 返事（204 も 200 も）に次の問い合わせまでの間を見出し X-GVMS-Poll-Interval（ミリ秒）で付ける
+ * （接続仕様 §16・D-2-25・lib/edge/poll-interval.ts）。急ぎの期限の内・遠隔視聴中・指示を渡したときは
+ * 1 秒、ほかは 10 秒。見出しを読まない古い G・VMS は今までどおり 1 秒ごとに来る。
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { authenticateEdge } from '@/lib/edge/device-auth'
-import { nextVideoCommand } from '@/lib/video/dispatch'
+import { pollVideoCommand } from '@/lib/video/dispatch'
+import { POLL_FAST_MS, pollIntervalHeaders, pollIntervalMs } from '@/lib/edge/poll-interval'
 import { dbErrorCode } from '@/lib/api/db-error'
 
 export const dynamic = 'force-dynamic'
@@ -30,16 +35,17 @@ export async function GET(req: NextRequest) {
   const svc = createSupabaseService()
   const { data, error } = await svc
     .from('edge_devices')
-    .select('pending_command')
+    .select('pending_command, poll_fast_until')
     .eq('id', edge.id)
     .single()
   if (error) return NextResponse.json({ error: dbErrorCode(error, '/api/edge/commands/next') }, { status: 500 })
 
   const cmd = data?.pending_command as { action?: string; request_id?: string } | null
   if (!cmd || typeof cmd.request_id !== 'string' || typeof cmd.action !== 'string') {
-    const video = await nextVideoCommand(svc, edge.id)
-    if (video) return NextResponse.json(video, { headers: { 'Cache-Control': 'no-store' } })
-    return new NextResponse(null, { status: 204 })
+    const { command: video, active } = await pollVideoCommand(svc, edge.id)
+    const headers = pollIntervalHeaders(video ? POLL_FAST_MS : pollIntervalMs(data?.poll_fast_until, active))
+    if (video) return NextResponse.json(video, { headers })
+    return new NextResponse(null, { status: 204, headers })
   }
 
   await svc
@@ -52,5 +58,5 @@ export async function GET(req: NextRequest) {
     .eq('id', edge.id)
     .eq('pending_command->>request_id', cmd.request_id)
 
-  return NextResponse.json(cmd)
+  return NextResponse.json(cmd, { headers: pollIntervalHeaders(POLL_FAST_MS) })
 }

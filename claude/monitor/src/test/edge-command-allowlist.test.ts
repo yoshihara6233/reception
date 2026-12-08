@@ -43,7 +43,8 @@ vi.mock('@/lib/supabase/server', () => ({
   createSupabaseService: () => ({
     from: () => ({
       update: (row: Record<string, unknown>) => {
-        h.written = row.pending_command as Record<string, unknown>
+        // 急ぎの期限の延長（poll_fast_until・§16）も同じ表を書くので、命令の書き込みだけを拾う
+        if ('pending_command' in row) h.written = row.pending_command as Record<string, unknown>
         return { eq: async () => ({ error: h.updateErr }) }
       },
     }),

@@ -247,6 +247,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/feedback/[id]/attachment': 'tenant-admin',
   '/api/edge/license': 'device-token',
   '/api/edge/enroll': 'device-token',
+  '/api/edges/[id]/attention': 'edge-view',
   '/api/edges/[id]/cam/[cameraId]/snapshot': 'edge-view',
   '/api/edges/[id]/commands': 'session-only',
   '/api/edges/[id]/grid': 'edge-view',

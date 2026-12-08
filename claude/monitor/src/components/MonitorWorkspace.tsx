@@ -23,6 +23,7 @@ import { buildGridGroups, GRID_PAGE_SIZE } from '@/lib/grid-groups'
 import { SaveJpegButton } from '@/components/SaveJpegButton'
 import { FrameAgeBadge, useFrameAge } from '@/components/video/FrameAgeBadge'
 import { acceptStartedSession, endOnPageHide, endViewingSession } from '@/lib/viewing-session'
+import { usePollAttention } from '@/components/video/usePollAttention'
 
 /** ファイル名に使えない文字をアンダースコアに（日本語は保持）。 */
 function safeName(s: string): string {
@@ -113,6 +114,8 @@ export function MonitorWorkspace({
   cameras: Cam[]
 }) {
   const { t }             = useLang()
+  // 拠点を選んでいる間、G・VMS の指示の問い合わせを 1 秒ごとにする（§16・D-2-25）
+  usePollAttention(edgeId)
   // Grid mode auto-starts when the workspace mounts (store selected) and
   // stops on unmount. Users can also pause/resume via the toolbar button.
   // Skip auto-start when no edge is configured — otherwise the toolbar

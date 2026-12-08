@@ -37,6 +37,7 @@ import { TriangleAlert } from 'lucide-react'
 import { describeVideoError } from '@/lib/video/session-logic'
 import { acceptStartedSession, endOnPageHide, endViewingSession, startViewingHeartbeat } from '@/lib/viewing-session'
 import LivePlaybackBar from './live-playback-bar'
+import { usePollAttention } from '@/components/video/usePollAttention'
 
 // SFU(LiveKit)購読モードは遅延読込（未使用時 livekit-client をバンドルに載せない・SSR不可）。
 const LiveKitMode = dynamic(() => import('./live-livekit-mode'), { ssr: false })
@@ -136,6 +137,8 @@ function resolveMode(prefer: Mode, hasSfu: boolean, hasHq: boolean, hasIframe: b
 }
 
 export default function LivePlayer({ edgeId, cameraId, storeId, liveIframeUrl, liveIsImageStream, liveSigned, hqUrl, sfuEnabled, unavailableNote, remoteHlsEnabled, remoteSfu, playback }: Props) {
+  // ライブを開いている間、G・VMS の指示の問い合わせを 1 秒ごとにする（§16・D-2-25）
+  usePollAttention(edgeId)
   // Default mode: go2rtc高画質 > Frigate iframe > 遠隔 HLS > jpeg. User pref overrides.
   // SFU は既定にしない（利用者が明示選択したときだけ・egress有界化）。G・VMS の拠点も
   // 既定は HLS（GVMS_CLOUD_SPEC §5「初めは HLS」・2026-09-25 利用者決定）。

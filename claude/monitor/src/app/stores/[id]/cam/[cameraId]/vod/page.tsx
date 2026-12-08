@@ -8,6 +8,7 @@ import FrigateHlsPlayer from './frigate-hls-player'
 import RemoteHlsVodPlayer from './remote-hls-vod-player'
 import { hasCapability } from '@/lib/edge/capabilities'
 import { videoR2Configured } from '@/lib/storage/video-r2'
+import { PollAttention } from '@/components/video/PollAttention'
 
 /**
  * VOD (録画再生) route. Reached from the toolbar 録画 button (per-camera,
@@ -73,6 +74,8 @@ export default async function VodPage(
   return (
     <AppShell selectedStoreId={storeId}>
       <main className="flex h-full flex-col overflow-hidden bg-slate-100">
+        {/* 再生を開いている間、G・VMS の指示の問い合わせを 1 秒ごとにする（§16・D-2-25） */}
+        <PollAttention edgeId={edgeId} />
         <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2 text-xs">
           <div className="text-slate-600">
             <Link href={`/stores/${storeId}`} className="text-blue-600 hover:underline">
