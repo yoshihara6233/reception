@@ -27,6 +27,7 @@ import { z } from 'zod'
 import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/server'
 import { type EdgeCommand } from '@/lib/edge/commands'
 import { randomUUID } from 'node:crypto'
+import { extendPollFast } from '@/lib/edge/poll-interval'
 
 /**
  * 日時文字列。`/api/vod` 側が `Date.parse` で受けているのに合わせ、
@@ -103,5 +104,7 @@ export async function POST(
     console.error('[edge-commands] pending_command update failed', error.message)
     return NextResponse.json({ error: 'command_dispatch_failed' }, { status: 500 })
   }
+  // 人が待つ操作なので、G・VMS の指示の問い合わせを 1 秒ごとにする（§16・D-2-25）
+  await extendPollFast(service, edgeId)
   return NextResponse.json({ ok: true, request_id: command.request_id })
 }

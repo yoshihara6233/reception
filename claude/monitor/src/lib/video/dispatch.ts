@@ -52,14 +52,29 @@ const COLS =
 const MAX_TRIES = 6
 
 export async function nextVideoCommand(svc: SupabaseClient, edgeId: string, now = new Date()): Promise<VideoCommand | null> {
+  return (await pollVideoCommand(svc, edgeId, now)).command
+}
+
+/**
+ * nextVideoCommand と同じで、動いている遠隔視聴があったか（active）も返す。
+ * 指示の問い合わせの間（§16・lib/edge/poll-interval.ts）を決めるのに使う — 視聴中は 1 秒ごとにして、
+ * 30 秒ごとの合図と止める指示を待たせない。同じ問い合わせで分かるので DB を余計に読まない。
+ */
+export async function pollVideoCommand(
+  svc: SupabaseClient, edgeId: string, now = new Date(),
+): Promise<{ command: VideoCommand | null; active: boolean }> {
   const { data, error } = await svc
     .from('video_sessions')
     .select(COLS)
     .eq('edge_id', edgeId)
     .in('state', ACTIVE_STATES as string[])
-  if (error || !data || data.length === 0) return null
+  if (error || !data || data.length === 0) return { command: null, active: false }
+  return { command: await pickAndDispatch(svc, edgeId, data as unknown as SessionRow[], now), active: true }
+}
 
-  const rows = data as unknown as SessionRow[]
+async function pickAndDispatch(
+  svc: SupabaseClient, edgeId: string, rows: SessionRow[], now: Date,
+): Promise<VideoCommand | null> {
   const nowIso = now.toISOString()
   for (let i = 0; i < MAX_TRIES; i++) {
     const act = pickVideoAction(rows, now.getTime())

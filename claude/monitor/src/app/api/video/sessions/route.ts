@@ -27,6 +27,7 @@ import { videoR2Configured } from '@/lib/storage/video-r2'
 import { gvmsSfuEnabled } from '@/lib/livekit'
 import { normalizeVodRange } from '@/lib/video/session-logic'
 import { heavyAllows, tooManyRequests } from '@/lib/limits/heavy'
+import { extendPollFast } from '@/lib/edge/poll-interval'
 
 export const dynamic = 'force-dynamic'
 
@@ -128,5 +129,7 @@ export async function POST(req: Request) {
       { status: 429 },
     )
   }
+  // 開始の指示を待たせない（§16・D-2-25）。視聴が動いている間は commands/next 自身が 1 秒にする
+  await extendPollFast(svc, c.recorders.edge_id)
   return NextResponse.json({ id: opened.session_id }, { status: 201 })
 }

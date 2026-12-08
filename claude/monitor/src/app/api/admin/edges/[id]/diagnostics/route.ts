@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { requireSuperAdmin } from '@/lib/admin/guard'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { recordAudit, storeIdForEdge } from '@/lib/admin/audit'
+import { extendPollFast } from '@/lib/edge/poll-interval'
 import { dbErrorCode } from '@/lib/api/db-error'
 
 export const dynamic = 'force-dynamic'
@@ -92,6 +93,8 @@ export async function POST(
     })
     .eq('id', id)
   if (cmdErr) return NextResponse.json({ error: dbErrorCode(cmdErr, '/api/admin/edges/[id]/diagnostics') }, { status: 500 })
+  // 運営が画面で待つので、指示の問い合わせを 1 秒ごとにする（§16・D-2-25）
+  await extendPollFast(svc, id)
 
   await recordAudit(guard.supa, {
     actorUserId: guard.user.id,

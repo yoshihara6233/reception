@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/server'
 import { livekitEnabled, roomForCamera } from '@/lib/livekit'
 import { createSfuIngress, buildStartSfuCommand, dispatchStartSfu, dispatchStopSfu, isPublishing } from '@/lib/livekit-server'
+import { extendPollFast } from '@/lib/edge/poll-interval'
 
 export async function POST(req: NextRequest) {
   if (!livekitEnabled()) return NextResponse.json({ error: 'livekit_disabled' }, { status: 404 })
@@ -61,6 +62,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'ingress_failed', detail: (e as Error).message }, { status: 502 })
   }
   const dispatched = await dispatchStartSfu(svc, edgeId, buildStartSfuCommand(cameraId, room, whipUrl))
+  // 人が待つ視聴の開始なので、指示の問い合わせを 1 秒ごとにする（§16・D-2-25）
+  if (dispatched) await extendPollFast(svc, edgeId)
   // busy=true は pending_command 占有中（他コマンド処理中）。クライアントは再試行。
   return NextResponse.json({ ok: dispatched, busy: !dispatched })
 }
