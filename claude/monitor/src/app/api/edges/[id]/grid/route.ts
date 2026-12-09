@@ -15,6 +15,8 @@ import {
   wantsImageBytes, imageRedirectOrBytes, staleFallbackForbidden, imageUnavailable,
 } from '@/lib/storage/edge-image-response'
 import { wantsFrameMeta, frameMetaResponse } from '@/lib/storage/edge-image-age'
+import { noteStreamViewed } from '@/lib/edge/stream-viewed'
+import { createSupabaseService } from '@/lib/supabase/server'
 
 export async function GET(
   req: NextRequest,
@@ -28,6 +30,8 @@ export async function GET(
   if (!access.ok) {
     return new NextResponse(access.status === 401 ? 'Unauthorized' : 'Forbidden', { status: access.status })
   }
+  // 画面が見ていることを G・VMS へ伝える。止める指示が届かなくても、誰も見なくなれば送信が止まる (§16.5)
+  await noteStreamViewed(createSupabaseService(), edgeId)
 
   // R2 優先（エグレス無料）。オブジェクトが無いエッジ＝未移行なので Supabase へ落ちる。
   // 毎フレーム Supabase から取り直すと課金エグレスが視聴1時間あたり約0.5GB出る。

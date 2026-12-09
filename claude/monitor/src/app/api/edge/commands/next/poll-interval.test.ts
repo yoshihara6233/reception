@@ -75,8 +75,17 @@ describe('X-GVMS-Poll-Interval', () => {
     h.row = { pending_command: { action: 'start_live', request_id: 'r3', camera_id: 'c' } }
     const res = await get()
     expect(res.status).toBe(200)
-    expect(h.selects).toEqual(['pending_command, poll_fast_until', 'pending_command'])
+    expect(h.selects).toEqual(['pending_command, poll_fast_until, stream_viewed_until', 'pending_command'])
+    expect(res.headers.get('x-gvms-stream-viewed')).toBeNull() // 列が無ければ見られているかは付けない (G・VMS は止めない)
     h.row = { pending_command: null }
     expect((await get()).headers.get('x-gvms-poll-interval')).toBe('10000')
+  })
+  it('グリッドが見られている期限の内は X-GVMS-Stream-Viewed: 1・過ぎたら 0', async () => {
+    h.row = { pending_command: null, poll_fast_until: null, stream_viewed_until: soon() }
+    expect((await get()).headers.get('x-gvms-stream-viewed')).toBe('1')
+    h.row = { pending_command: null, poll_fast_until: null, stream_viewed_until: new Date(Date.now() - 1000).toISOString() }
+    expect((await get()).headers.get('x-gvms-stream-viewed')).toBe('0')
+    h.row = { pending_command: null, poll_fast_until: null, stream_viewed_until: null }
+    expect((await get()).headers.get('x-gvms-stream-viewed')).toBe('0')
   })
 })

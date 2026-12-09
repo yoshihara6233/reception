@@ -18,15 +18,27 @@
  * 返事（204 も 200 も）に次の問い合わせまでの間を見出し X-GVMS-Poll-Interval（ミリ秒）で付ける
  * （接続仕様 §16・D-2-25・lib/edge/poll-interval.ts）。急ぎの期限の内・遠隔視聴中・指示を渡したときは
  * 1 秒、ほかは 10 秒。見出しを読まない古い G・VMS は今までどおり 1 秒ごとに来る。
+ * あわせて X-GVMS-Stream-Viewed（1 | 0）でグリッド・静止画ライブが画面から見られているかを伝える (§16.5)。
+ * G・VMS は 0 が続けば送信を止める（止める指示が届かなかったときの後始末）。
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { authenticateEdge } from '@/lib/edge/device-auth'
 import { pollVideoCommand } from '@/lib/video/dispatch'
 import { POLL_FAST_MS, pollIntervalHeaders, pollIntervalMs } from '@/lib/edge/poll-interval'
+import { STREAM_VIEWED_HEADER, streamViewedValue } from '@/lib/edge/stream-viewed'
 import { dbErrorCode } from '@/lib/api/db-error'
 
 export const dynamic = 'force-dynamic'
+
+type EdgeRow = { pending_command: unknown; poll_fast_until?: string | null; stream_viewed_until?: string | null }
+
+/** 返事の見出し。列が無い (migration の前) ときは見られているかを付けない = G・VMS は止めない */
+function headersFor(ms: number, row: EdgeRow | null): Record<string, string> {
+  const h = pollIntervalHeaders(ms)
+  if (row && 'stream_viewed_until' in row) h[STREAM_VIEWED_HEADER] = streamViewedValue(row.stream_viewed_until)
+  return h
+}
 
 export async function GET(req: NextRequest) {
   const edge = await authenticateEdge(req)
@@ -35,9 +47,9 @@ export async function GET(req: NextRequest) {
   const svc = createSupabaseService()
   let { data, error } = await svc
     .from('edge_devices')
-    .select('pending_command, poll_fast_until')
+    .select('pending_command, poll_fast_until, stream_viewed_until')
     .eq('id', edge.id)
-    .single<{ pending_command: unknown; poll_fast_until?: string | null }>()
+    .single<EdgeRow>()
   if (error?.code === '42703') {
     // 列 poll_fast_until の migration より先に配備された (§16)。全拠点が指示を取れなくならないよう、
     // 期限なし (普段 10 秒・視聴中と指示の受け渡しは 1 秒) で続ける
@@ -45,14 +57,14 @@ export async function GET(req: NextRequest) {
       .from('edge_devices')
       .select('pending_command')
       .eq('id', edge.id)
-      .single<{ pending_command: unknown; poll_fast_until?: string | null }>())
+      .single<EdgeRow>())
   }
   if (error) return NextResponse.json({ error: dbErrorCode(error, '/api/edge/commands/next') }, { status: 500 })
 
   const cmd = data?.pending_command as { action?: string; request_id?: string } | null
   if (!cmd || typeof cmd.request_id !== 'string' || typeof cmd.action !== 'string') {
     const { command: video, active } = await pollVideoCommand(svc, edge.id)
-    const headers = pollIntervalHeaders(video ? POLL_FAST_MS : pollIntervalMs(data?.poll_fast_until, active))
+    const headers = headersFor(video ? POLL_FAST_MS : pollIntervalMs(data?.poll_fast_until, active), data)
     if (video) return NextResponse.json(video, { headers })
     return new NextResponse(null, { status: 204, headers })
   }
@@ -67,5 +79,5 @@ export async function GET(req: NextRequest) {
     .eq('id', edge.id)
     .eq('pending_command->>request_id', cmd.request_id)
 
-  return NextResponse.json(cmd, { headers: pollIntervalHeaders(POLL_FAST_MS) })
+  return NextResponse.json(cmd, { headers: headersFor(POLL_FAST_MS, data) })
 }
