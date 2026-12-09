@@ -18,6 +18,8 @@ import {
   wantsImageBytes, imageRedirectOrBytes, staleFallbackForbidden, imageUnavailable,
 } from '@/lib/storage/edge-image-response'
 import { wantsFrameMeta, frameMetaResponse } from '@/lib/storage/edge-image-age'
+import { noteStreamViewed } from '@/lib/edge/stream-viewed'
+import { createSupabaseService } from '@/lib/supabase/server'
 
 export async function GET(
   req: NextRequest,
@@ -31,6 +33,8 @@ export async function GET(
   if (!access.ok) {
     return new NextResponse(access.status === 401 ? 'Unauthorized' : 'Forbidden', { status: access.status })
   }
+  // 画面が見ていることを G・VMS へ伝える。止める指示が届かなくても、誰も見なくなれば送信が止まる (§16.5)
+  await noteStreamViewed(createSupabaseService(), edgeId)
 
   // R2 優先（エグレス無料）。未移行エッジは Supabase へフォールバック。
   // 経路1: 自社ドメインの Worker（SNI 遮断回線でも通る）。経路2: R2 の S3 API 直。
