@@ -24,6 +24,7 @@ import { SaveJpegButton } from '@/components/SaveJpegButton'
 import { FrameAgeBadge, useFrameAge } from '@/components/video/FrameAgeBadge'
 import { acceptStartedSession, endOnPageHide, endViewingSession } from '@/lib/viewing-session'
 import { usePollAttention } from '@/components/video/usePollAttention'
+import { RESTART_AFTER_HIDDEN_MS, isPageHidden, watchPageReturn } from '@/lib/page-visibility'
 
 /** ファイル名に使えない文字をアンダースコアに（日本語は保持）。 */
 function safeName(s: string): string {
@@ -213,6 +214,9 @@ export function MonitorWorkspace({
 
   function refreshGridUrl() {
     if (!edgeId) return
+    // 裏に回ったタブは画像を取りに行かない。取りに行くと「見られている」と数えられ、
+    // 誰も見ていないのに G・VMS がグリッドを送り続ける (§16.5・page-visibility.ts)
+    if (isPageHidden()) return
     const now = Date.now()
     setImgUrl(`/api/edges/${edgeId}/grid?_=${now}`)
     setLastRefreshMs(now)
@@ -250,6 +254,11 @@ export function MonitorWorkspace({
     setGridErrStreak(0)
     refreshGridUrl()
     timer.current = setInterval(refreshGridUrl, REFRESH_MS)
+    // 表に戻ったらすぐ取り直す。長く裏にいた間に G・VMS は送信を止めているので、開始を送り直す
+    const offReturn = watchPageReturn((hiddenMs) => {
+      if (hiddenMs >= RESTART_AFTER_HIDDEN_MS) sendCommand('start_grid')
+      refreshGridUrl()
+    })
 
     // F23: open a live_sessions row for the audit log
     let cancelled = false
@@ -278,6 +287,7 @@ export function MonitorWorkspace({
 
     return () => {
       cancelled = true
+      offReturn()
       if (timer.current) clearInterval(timer.current)
       // F75: register the pending stop in the shared registry so any
       // upcoming mount (grid OR live) can cancel it.

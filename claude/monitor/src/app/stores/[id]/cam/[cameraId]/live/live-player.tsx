@@ -38,6 +38,7 @@ import { describeVideoError } from '@/lib/video/session-logic'
 import { acceptStartedSession, endOnPageHide, endViewingSession, startViewingHeartbeat } from '@/lib/viewing-session'
 import LivePlaybackBar from './live-playback-bar'
 import { usePollAttention } from '@/components/video/usePollAttention'
+import { RESTART_AFTER_HIDDEN_MS, isPageHidden, watchPageReturn } from '@/lib/page-visibility'
 
 // SFU(LiveKit)購読モードは遅延読込（未使用時 livekit-client をバンドルに載せない・SSR不可）。
 const LiveKitMode = dynamic(() => import('./live-livekit-mode'), { ssr: false })
@@ -648,6 +649,7 @@ function JpegMode({
   const frameStartRef           = useRef(0)        // 現フレームの取得開始時刻
   const levelRef                = useRef(0)        // 帯域劣化レベル(0=通常)
   const [degraded, setDegraded] = useState(0)      // 表示用ミラー
+  const pausedRef               = useRef(false)    // 裏に回っていて次の取得を休んでいる
 
   // Advance to the next frame after the current <img> settles (load or error).
   // onLoad-driven instead of a fixed interval so a slow snapshot route never
@@ -658,6 +660,8 @@ function JpegMode({
     const gap = ADAPTIVE_GAPS_MS[levelRef.current] ?? FRAME_GAP_MS
     pollTimer.current = setTimeout(() => {
       if (cancelledRef.current) return
+      // 裏に回ったタブは取りに行かない (§16.5・page-visibility.ts)。表に戻ったら再開する
+      if (isPageHidden()) { pausedRef.current = true; return }
       frameStartRef.current = Date.now()
       setTick((t) => t + 1)
     }, gap)
@@ -693,9 +697,26 @@ function JpegMode({
     frameStartRef.current = Date.now()
     setTick((t) => t + 1)
 
+    // 表に戻ったら取得を再開する。長く裏にいた間に G・VMS は送信を止めているので、開始を送り直す
+    const offReturn = watchPageReturn((hiddenMs) => {
+      if (hiddenMs >= RESTART_AFTER_HIDDEN_MS) {
+        fetch(`/api/edges/${edgeId}/commands`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'start_live', camera_id: cameraId }),
+        }).catch(() => {})
+      }
+      if (pausedRef.current && !cancelledRef.current) {
+        pausedRef.current = false
+        frameStartRef.current = Date.now()
+        setTick((t) => t + 1)
+      }
+    })
+
     const cleanupEdgeId = edgeId
 
     return () => {
+      offReturn()
       cancelledRef.current = true
       if (pollTimer.current) { clearTimeout(pollTimer.current); pollTimer.current = null }
       scheduleStop(cleanupEdgeId, () => {
