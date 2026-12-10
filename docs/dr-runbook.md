@@ -328,6 +328,7 @@ psql "<SESSION_POOLER_URI>" \
    GitHub のトークン（`GITHUB_TOKEN`）の期限が 30 日以内なら作り直す
 2. 最新世代を**復号して展開できる**か（パスフレーズの取り違えはここで判る）
 3. 半年に一度は §4 の訓練プロジェクトへ**実際に流し込む**（§4 の手順に相乗り）
+4. 本番と migration のずれが無いか（`docs/db-environments.md` §9 の `scripts/policy-drift.py`）
 
 ---
 
