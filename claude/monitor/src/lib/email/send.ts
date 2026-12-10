@@ -403,6 +403,57 @@ export function edgeRecoveredEmail(p: EdgeHealthParams): { subject: string; html
   return { subject, html }
 }
 
+export interface TenantEdgeHealthParams {
+  storeName:  string
+  lastSeenAt: string   // 日本時間の読める形
+  staleMin:   number
+  storeUrl:   string   // その拠点の画面 (テナント管理者が開ける画面)
+}
+
+/**
+ * テナント管理者向けの「拠点の無応答」(2026-12-11)。運用向け (edgeOfflineAlertEmail) と分けたのは、
+ * 運用の画面 (/admin/edges) をテナント管理者は開けないことと、確認事項を現場で見られることに絞るため。
+ * です・ます調・絵文字なし。
+ */
+export function tenantEdgeOfflineEmail(p: TenantEdgeHealthParams): { subject: string; html: string } {
+  const subject = `[${PRODUCT_NAME}] 拠点の G・VMS から応答がありません - ${p.storeName}`
+  const html = `
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"></head>
+<body style="font-family:sans-serif;color:#0F0F10;max-width:600px;margin:0 auto;padding:20px">
+  <h2 style="color:#A3332B;font-size:20px">拠点の G・VMS から応答がありません</h2>
+  <p>拠点の G・VMS からクラウドへの応答が <b>${p.staleMin} 分以上</b>途絶えています。クラウドでのライブ・録画の再生・通知が使えない状態です。現場の録画は G・VMS の中で続いている場合があります。</p>
+  <table style="width:100%;border-collapse:collapse;margin:16px 0">
+    <tr><td style="padding:8px;background:#F7F5F1;font-weight:bold;width:140px;border:1px solid #ddd">拠点</td><td style="padding:8px;border:1px solid #ddd">${escapeHtml(p.storeName)}</td></tr>
+    <tr><td style="padding:8px;background:#F7F5F1;font-weight:bold;border:1px solid #ddd">最後の応答</td><td style="padding:8px;border:1px solid #ddd">${escapeHtml(p.lastSeenAt)}</td></tr>
+  </table>
+  <p>確認をお願いします: 録画サーバの電源、拠点のネットワーク（ルータ・回線）、停電の有無。戻ると「復旧」のメールが届きます。</p>
+  <p><a href="${escapeHtml(p.storeUrl)}" style="display:inline-block;background:#2C4A7E;color:#fff;padding:10px 20px;border-radius:4px;text-decoration:none;font-weight:bold">拠点の画面を開く</a></p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #eee">
+  <p style="font-size:12px;color:#999">${PRODUCT_NAME} の自動送信（死活監視）です。テナント管理者の方にお送りしています。</p>
+</body></html>`.trim()
+  return { subject, html }
+}
+
+/** テナント管理者向けの「拠点の復旧」(2026-12-11)。 */
+export function tenantEdgeRecoveredEmail(p: TenantEdgeHealthParams): { subject: string; html: string } {
+  const subject = `[${PRODUCT_NAME}] 拠点の G・VMS が復旧しました - ${p.storeName}`
+  const html = `
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"></head>
+<body style="font-family:sans-serif;color:#0F0F10;max-width:600px;margin:0 auto;padding:20px">
+  <h2 style="color:#2F7A4F;font-size:20px">拠点の G・VMS が復旧しました</h2>
+  <p>応答が途絶えていた拠点の G・VMS から、クラウドへの応答が戻りました。</p>
+  <table style="width:100%;border-collapse:collapse;margin:16px 0">
+    <tr><td style="padding:8px;background:#F7F5F1;font-weight:bold;width:140px;border:1px solid #ddd">拠点</td><td style="padding:8px;border:1px solid #ddd">${escapeHtml(p.storeName)}</td></tr>
+  </table>
+  <p><a href="${escapeHtml(p.storeUrl)}" style="display:inline-block;background:#2C4A7E;color:#fff;padding:10px 20px;border-radius:4px;text-decoration:none;font-weight:bold">拠点の画面を開く</a></p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #eee">
+  <p style="font-size:12px;color:#999">${PRODUCT_NAME} の自動送信（死活監視）です。テナント管理者の方にお送りしています。</p>
+</body></html>`.trim()
+  return { subject, html }
+}
+
 export interface TunnelHealthParams {
   edgeName:   string
   storeName:  string
