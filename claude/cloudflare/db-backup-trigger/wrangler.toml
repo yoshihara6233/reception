@@ -1,0 +1,30 @@
+# gvms-db-backup-trigger — 本番 DB の毎時の控え (GitHub Actions「DB backup」) を毎時起こす Worker。
+# 手順は README.md。2026-12-11 に追加。
+#
+# GitHub の予約の実行 (schedule) は混んでいると間引かれ、間引かれた回は失敗にも残らない。
+# 8 月から実際は 1 日 2〜3 回しか動いておらず、RPO の「1 時間以内」を守れていなかった。
+# Cloudflare の cron から手動実行 (workflow_dispatch) として起こせば間引かれない。
+
+name = "gvms-db-backup-trigger"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# 外から呼ばれる口は持たない (workers.dev の URL も出さない)。cron だけで動く
+workers_dev = false
+
+[triggers]
+# 毎時 17 分 (UTC)。毎正時は混むので外す (ワークフロー側の予約と同じ分)
+crons = ["17 * * * *"]
+
+[vars]
+GH_REPO     = "yoshihara6233/reception"
+GH_WORKFLOW = "db-backup.yml"
+# ワークフローの実体は既定の枝にある (docs/dr-runbook.md §6.1)
+GH_REF      = "design/v2-redesign"
+# 最後に成功した控えがこれより古ければ知らせる (分)。毎時 + 余裕 30 分
+STALE_MINUTES = "90"
+
+# Secrets は wrangler secret put で入れる (このファイルには書かない):
+#   GITHUB_TOKEN    … reception だけ・Actions の読み書きだけに絞った fine-grained token (必須)
+#   RESEND_API_KEY  … 見張りのメール用 (任意・無ければ Worker のログにだけ出す)
+#   ALERT_EMAILS    … 知らせる先 (カンマ区切り・任意)
