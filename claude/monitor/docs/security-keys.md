@@ -10,18 +10,18 @@ G・VMS（拠点）の側の一覧は NVMS の `docs/security/鍵と暗号.md` �
 
 ## 1. 鍵（環境変数）
 
-値はすべて Vercel の環境変数（Production / Preview）にだけ置き、リポジトリ・ログ・応答には出しません。作るときは `openssl rand -base64 32 | pbcopy` のように、画面に出さずにクリップボードへ送ります。
+値はすべて Vercel の環境変数（**Production だけ**）に置き、リポジトリ・ログ・応答には出しません。作るときは `openssl rand -base64 32 | pbcopy` のように、画面に出さずにクリップボードへ送ります。
 
 | 鍵 | 方式 | 使ってよい所 | 使ってはいけない所 | 共有先 | 作り直し |
 |---|---|---|---|---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase の新しい形式の secret キー（`sb_secret_`・名前 `vercel_monitor`・RLS を通らない）。2026-11-09 に旧式（JWT）から替えた | サーバの DB・Storage の操作（`createSupabaseService`） | **ほかの鍵の元にしない**。画面・エッジへ渡さない（G・VMS の拠点へは渡さない・#403） | なし | 2026-11-09 に作り直した（§5・旧式の鍵は止めた）。次も §5 の段 1 と同じ（新しい鍵を作る → 貼り替え → 古い鍵を消す） |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase の新しい形式の secret キー（`sb_secret_`・名前 `vercel_monitor_2`・RLS を通らない）。2026-11-09 に旧式（JWT）から替えた | サーバの DB・Storage の操作（`createSupabaseService`） | **ほかの鍵の元にしない**。画面・エッジへ渡さない（G・VMS の拠点へは渡さない・#403） | なし | 2026-11-09 に作り直した（§5・旧式の鍵は止めた）。次も §5 の段 1 と同じ（新しい鍵を作る → 貼り替え → 古い鍵を消す） |
 | `JALERT_INVOKE_SECRET`（関数の秘密）・Vault の `jalert_invoke_secret` | 共有の Bearer（乱数 32 バイト） | pg_cron の `invoke_jalert_poller` → Edge Function `jalert-poller` の呼び出しだけ（`supabase/functions/jalert-poller/auth.ts`） | ほかの受け口 | Supabase の中だけ（Vault と関数の秘密） | 両方を同じ値に（§5 の 2・3） |
 | 秘密の鍵 `jalert_poller`（Supabase の secret キー） | Supabase の新しい形式の secret キー | `jalert-poller` の DB の操作だけ。関数には Supabase が `SUPABASE_SECRET_KEYS` で自動で渡す（値を写さない） | ほか | なし | Supabase の画面で作り直す（関数は次の起動から新しい鍵） |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase の publishable キー | 画面からの認証（公開してよい） | 権限の判定に使わない（RLS が判定する） | 画面 | Supabase の画面 |
 | `KIOSK_SESSION_SECRET` | HMAC-SHA256（用途の名前 `baggage-kiosk-session-v2` で導いた鍵） | 手荷物検査のキオスクの PIN のセッション（12 時間・店舗限定） | ほかの署名 | なし | 替えるとキオスクは PIN を入れ直す。**未設定なら service_role の鍵から導く（移行の間だけ）** |
 | `LIVE_SIGNING_SECRET` | HMAC-SHA256（`${pathname}\n${exp}`） | live-gate（Cloudflare Worker）へ渡す Frigate の MJPEG の URL の署名 | live-proxy のクッキー（2026-10-30 に分けた） | Worker `live-gate` | Vercel と Worker を同じ値に |
 | `LIVE_PROXY_COOKIE_SECRET` | HMAC-SHA256（`${cameraId}\n${origin}\n${exp}`） | live-proxy（HLS の中継）のクッキー（10 分） | live-gate の URL の署名 | なし | 替えると出ていたクッキーはフル認証に落ちるだけ（視聴は止まらない）。**未設定なら LIVE_SIGNING_SECRET から用途の名前 `live-proxy-cookie-v1` で導く** |
-| `EDGE_IMAGES_SIGNING_SECRET` | HMAC-SHA256（`${method}\n${key}\n${exp}`） | 置き場の Worker（R2）への GET・PUT・DELETE の URL の署名（ライブ画像・映像の受け渡し） | ほかの署名 | Worker（画像） | Vercel と Worker を同じ値に |
+| `EDGE_IMAGES_SIGNING_SECRET` | HMAC-SHA256（`${method}\n${key}\n${exp}`） | 置き場の Worker（R2）への GET・PUT・DELETE の URL の署名（ライブ画像・映像の受け渡し） | ほかの署名 | Worker（画像） | Vercel と Worker を同じ値に。**2026-12-11 に作り直した**（下の「2026-12-11 の Preview の整理」） |
 | `SECRETS_ENC_KEY`・`SECRETS_ENC_KEYS` | AES-256-GCM（タグ 16 バイト・IV 12 バイト）。v2 はエッジごとの鍵を HKDF-SHA256（salt=エッジの ID） | 録画機・VOD の資格情報の暗号化（`packages/shared/src/secret-codec.ts`） | 署名・ほかのデータの暗号化 | エッジには自分の鍵だけ（bootstrap） | ID つきで並べて `POST /api/admin/secrets/rewrap` |
 | `CRON_SECRET` | 共有の Bearer | Vercel の cron の受け口だけ | ほかの受け口 | Vercel | Vercel の画面 |
 | `BCP_WEBHOOK_SECRET` | 共有の Bearer（未設定はフェイルクローズ） | BCP の webhook の受け口だけ | ほかの受け口 | 送り手 | 送り手と同時に |
@@ -81,6 +81,19 @@ Supabase の画面で「旧式の鍵（anon と service_role）をまとめて�
 - 戻すとき: 段 9 は画面で Enable に戻せる。段 7 までは `JALERT_ALLOW_LEGACY_INVOKE=1` と Vault の `service_role_key` を戻せば以前の形
 - 試作のエッジ箱（intereco-edge・出荷前）は bootstrap で 5 分ごとに鍵を取り直すので、段 1 の後は新しい鍵で動く。G・VMS の拠点（nvmsd）は Supabase の鍵を使わない（ログインの一本化は JWKS で確かめる）
 - 自主診断の記録（NVMS `docs/security/asvs_l2_記録.csv` 13.3.2）と NVMS `docs/security/クラウド_鍵の作り直し手順.md` に実施の記録を書いた（2026-11-09）
-- 新しい形式の秘密の鍵は `default`（自動でできた・未使用）・`vercel_monitor`・`jalert_poller`。`default` は使っていない
+- 新しい形式の秘密の鍵は `default`（自動でできた・未使用）・`vercel_monitor_2`（11/16 に `vercel_monitor` から作り直した）・`jalert_poller`。`default` は使っていない
 - 次に行うときの注意: 段 3 を入れ直すときは `vault.update_secret((select id from vault.secrets where name = 'jalert_invoke_secret'), '<値>')`（`create_secret` は名前の重なりで断られる）。2 か所の値は `supabase secrets list` のハッシュと Vault の `sha256` で突き合わせる。段 6 の移行は `supabase db query --linked -f <ファイル>` で入れる（文を引数で渡すと先頭の `--` の説明行が指定と読まれて断られる）
 - 別件: DB から関数を呼ぶ処理（pg_net）の待ち時間が 5 秒で、以前から約 26% が待ち時間切れ（鍵とは関係なし）
+
+## 2026-12-11 の Preview の整理と、控えの起動役の鍵
+
+- **Preview から強い鍵を外した**: `SUPABASE_SERVICE_ROLE_KEY` と `EDGE_IMAGES_SIGNING_SECRET` が Production と Preview の両方に入っていた。Preview には接続先（`NEXT_PUBLIC_SUPABASE_URL`）が無いので本番 DB へはつながっていなかったが、PR のたびに本番の強い鍵がプレビューの組み立てへ渡っていた。今は **Production だけ**。
+- ⚠ **`vercel env rm <名前> preview` は使わない**。この CLI（54.18）は環境を付けても**変数ごと消し、Production の分も消えた**。両方の鍵を Production に入れ直し、画像の署名の鍵は値の控えが無かったので作り直して Worker（`intereco-edge-images`）にも入れ、本番を配備し直した（12/11 の朝・ライブ画像の確認済み）。割り当ての変更は Vercel の画面の Edit で行う。
+- **控えの起動役（Cloudflare の Worker `gvms-db-backup-trigger`）の鍵**:
+
+| 鍵 | 置き場 | 中身 | 作り直し |
+|---|---|---|---|
+| `GITHUB_TOKEN` | Worker の secret | GitHub の fine-grained token。**reception だけ・Actions の Read and write だけ**。期限は最長 1 年 | 期限の 30 日前に作り直す（`docs/dr-runbook.md` §6.3）。切れると起動が 401 になり、90 分後に見張りのメールが来る |
+| `RESEND_API_KEY` | Worker の secret | 見張りのメール用。**送信だけ・genesis-edge.com だけ**に絞った Resend のキー（アプリのキーと分ける） | 漏れたら Resend で消して作り直す |
+| `ALERT_EMAILS` | Worker の secret | 知らせる先（カンマ区切り） | — |
+
