@@ -1,5 +1,8 @@
-# gvms-db-backup-trigger — 本番 DB の毎時の控え (GitHub Actions「DB backup」) を毎時起こす Worker。
-# 手順は README.md。2026-12-11 に追加。
+# gvms-db-backup-trigger — 本番の運用の見張り (2026-12-11 に追加・手順は README.md)。
+#   1. 本番 DB の毎時の控え (GitHub Actions「DB backup」) を毎時起こし、止まっていれば知らせる
+#   2. 外からの死活監視: 5 分ごとに https://gvms-cloud.com/api/health を叩き、続けて落ちていれば知らせる
+#      (クラウドの見張りは Vercel の上で動くので、Vercel や DB が止まると誰も気づけなかった)
+# 名前は最初の役目のまま (変えると secret を入れ直すことになるため)。
 #
 # GitHub の予約の実行 (schedule) は混んでいると間引かれ、間引かれた回は失敗にも残らない。
 # 8 月から実際は 1 日 2〜3 回しか動いておらず、RPO の「1 時間以内」を守れていなかった。
@@ -13,8 +16,14 @@ compatibility_date = "2024-11-01"
 workers_dev = false
 
 [triggers]
-# 毎時 17 分 (UTC)。毎正時は混むので外す (ワークフロー側の予約と同じ分)
-crons = ["17 * * * *"]
+# "17 * * * *" … 控えの起動 (毎時 17 分 UTC。毎正時は混むので外す・ワークフロー側の予約と同じ分)
+# "*/5 * * * *" … 外からの死活監視
+crons = ["17 * * * *", "*/5 * * * *"]
+
+# 死活監視の状態 (落ち始めた時刻・最後に知らせた時刻) を置く KV。
+# id を書かないので、最初の wrangler deploy で自動で作られる (wrangler 4 の自動の用意)
+[[kv_namespaces]]
+binding = "STATE"
 
 [vars]
 GH_REPO     = "yoshihara6233/reception"
@@ -23,6 +32,9 @@ GH_WORKFLOW = "db-backup.yml"
 GH_REF      = "design/v2-redesign"
 # 最後に成功した控えがこれより古ければ知らせる (分)。毎時 + 余裕 30 分
 STALE_MINUTES = "90"
+# 外からの死活監視の宛先と、知らせるまでに続けて落ちる回数 (5 分ごとなので 2 回 = 約 10 分)
+HEALTH_URL = "https://gvms-cloud.com/api/health"
+HEALTH_FAILS_TO_ALERT = "2"
 
 # Secrets は wrangler secret put で入れる (このファイルには書かない):
 #   GITHUB_TOKEN    … reception だけ・Actions の読み書きだけに絞った fine-grained token (必須)

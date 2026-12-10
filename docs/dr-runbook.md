@@ -335,7 +335,7 @@ psql "<SESSION_POOLER_URI>" \
 
 ### 7.1 検知
 - **エッジ/トンネル断**: `edge-health` cron（2分毎）が3分無応答で**メール＋Webhook 通知**（`ALERT_EMAILS`/`ALERT_WEBHOOK_URL`）。`/admin/edges` で状態確認。
-- **クラウド断**: 監視画面が 500 / ログイン不可。Vercel/Supabase の status ページを確認。
+- **クラウド断**: Cloudflare の Worker `gvms-db-backup-trigger` が 5 分ごとに `https://gvms-cloud.com/api/health` を外から叩き、**2 回続けて落ちたら（約 10 分）** `ALERT_EMAILS` へ「[緊急] G・VMS-Cloud に外から届きません」を送る（戻ったら「[復旧]」）。503 で `db: down` なら Supabase、接続できない・応答なしなら Vercel か DNS を疑う。Vercel/Supabase の status ページを確認（2026-12-11 から・以前は監視画面の 500 で人が気づくだけだった）。
 
 ### 7.2 一次対応フロー
 ```
