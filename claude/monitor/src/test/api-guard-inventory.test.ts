@@ -115,6 +115,8 @@ const EXPECTED: Record<string, Guard> = {
   '/api/admin/os-updates/[id]': 'super-admin',
   '/api/admin/edges': 'super-admin',
   '/api/admin/enrollments/[id]/reissue': 'admin',
+  // つながっていない機器を立ち上げ状況から外す (2026-12-11)。全体管理者とテナント管理者・RLS で店舗が見えること・1 時間以上無報告
+  '/api/admin/enrollments/[id]/remove-edge': 'admin',
   '/api/admin/enrollments/[id]': 'admin',
   '/api/admin/enrollments': 'admin',
   // 発行・差し替え・失効は運営だけ (2026-11-16)。一覧 (GET) は requireAdmin のまま (同じファイルに両方あり強い方で数える)
