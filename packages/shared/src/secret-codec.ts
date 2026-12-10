@@ -30,10 +30,21 @@ function loadKey(): Buffer | null {
   return key
 }
 
-/** 平文 → `enc:v1:…`。鍵未設定時は `plain:` にフォールバック（無停止配備のため）。 */
+/**
+ * 本番のクラウド (Vercel の Production) では、鍵が無いときに平文へ落とさない (2026-12-11)。
+ * 鍵の設定が消えた・読めないときに、録画機のパスワードが黙って平文で DB に入るのを防ぐ。
+ * それ以外 (手元・試験・エッジ) は従来どおり `plain:` に落とす (鍵の配備前でも壊さないため)。
+ */
+function refusePlainInProduction(): void {
+  if (process.env.VERCEL_ENV === 'production') {
+    throw new Error('SECRETS_ENC_KEY(S) が読めません。本番では秘密を平文で保存しません')
+  }
+}
+
+/** 平文 → `enc:v1:…`。鍵未設定時は `plain:` にフォールバック（無停止配備のため・本番のクラウドを除く）。 */
 export function encryptSecret(plain: string): string {
   const key = loadKey()
-  if (!key) return PLAIN_PREFIX + plain
+  if (!key) { refusePlainInProduction(); return PLAIN_PREFIX + plain }
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN })
   const ct = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
@@ -127,7 +138,7 @@ function aadFor(edgeId: string): Buffer {
 export function encryptSecretForEdge(plain: string, edgeId: string): string {
   if (!process.env.SECRETS_ENC_KEYS) return encryptSecret(plain)   // 切り替え前は v1 (古いエッジが読める形)
   const ring = loadMasterKeyring()
-  if (!ring) return PLAIN_PREFIX + plain
+  if (!ring) { refusePlainInProduction(); return PLAIN_PREFIX + plain }
   const key = deriveEdgeKey(ring.keys.get(ring.current)!, edgeId)
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN })

@@ -38,6 +38,8 @@ export const RETENTION = {
   liveSessionsYears: 1,
   /** 遠隔視聴の記録 */
   videoSessionsDays: 180,
+  /** 拠点から上がった診断の束 (ログ一式・2026-12-11 追加。以前は消す処理が無く溜まり続けた) */
+  diagnosticsDays: 30,
 } as const
 
 /** 1 回の実行で扱う数の上限。超えた分は次の実行に回る。 */
@@ -63,6 +65,7 @@ export const LIMITS = {
 
 const PHOTOS_BUCKET = 'baggage-photos'
 const BCP_BUCKET = 'bcp-clips'
+const DIAG_BUCKET = 'diagnostics'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface StepResult {
@@ -89,6 +92,7 @@ export interface RetentionSummary {
     admin_audit_log: StepResult
     live_sessions: StepResult
     video_sessions: StepResult
+    diagnostics: StepResult
   }
 }
 
@@ -110,6 +114,7 @@ export function retentionCutoffs(now: Date) {
     admin_audit_log: yearsAgo(now, RETENTION.adminAuditYears).toISOString(),
     live_sessions: yearsAgo(now, RETENTION.liveSessionsYears).toISOString(),
     video_sessions: daysAgo(now, RETENTION.videoSessionsDays).toISOString(),
+    diagnostics: daysAgo(now, RETENTION.diagnosticsDays).toISOString(),
   }
 }
 
@@ -467,6 +472,59 @@ export async function purgeOlderThan(
   return out
 }
 
+// ── 診断の束 ────────────────────────────────────────────────────────────────
+
+/**
+ * 拠点から上がった診断の束 (diagnostics/<edge>/<request>.tar.gz) を 30 日で消す (2026-12-11)。
+ *   1. 期限を過ぎた diagnostic_bundles の行: 置き場のファイルを消してから行を消す
+ *   2. どの行にも結び付いていない置き場のファイル: 置いてから 30 日たったものを消す
+ *      (行だけ消えて残っていたもの。2026-12-11 の本番で 4 件・9 月のもの)
+ */
+export async function purgeDiagnostics(svc: SupabaseClient, now: Date, dryRun: boolean): Promise<StepResult> {
+  const out = empty()
+  const cutoff = daysAgo(now, RETENTION.diagnosticsDays).toISOString()
+
+  const { data: rows, error } = await svc
+    .from('diagnostic_bundles').select('request_id, storage_path').lt('created_at', cutoff).limit(LIMITS.logPage)
+  if (error) { out.errors.push(`diagnostic_bundles select: ${error.message}`); return out }
+  const old = (rows ?? []) as { request_id: string; storage_path: string | null }[]
+  out.targets += old.length
+  if (!dryRun && old.length > 0) {
+    const paths = old.map((r) => r.storage_path).filter((p): p is string => !!p)
+    const err = paths.length ? await removeObjects(svc, DIAG_BUCKET, paths) : null
+    if (err) { out.failed += old.length; out.errors.push(`diagnostics remove: ${err}`) } else {
+      for (const ids of chunks(old.map((r) => r.request_id), LIMITS.idChunk)) {
+        const { error: dErr } = await svc.from('diagnostic_bundles').delete().in('request_id', ids)
+        if (dErr) { out.failed += ids.length; out.errors.push(`diagnostic_bundles delete: ${dErr.message}`) } else out.deleted += ids.length
+      }
+    }
+  }
+
+  // 結び付きの無いファイル
+  const top = await listAll(svc, DIAG_BUCKET, '', 10_000)
+  if ('error' in top) { out.errors.push(`list diagnostics: ${top.error}`); return out }
+  for (const folder of top.entries) {
+    if (folder.id || !UUID_RE.test(folder.name)) continue // エッジの id のフォルダだけ
+    const listed = await listAll(svc, DIAG_BUCKET, folder.name, 10_000)
+    if ('error' in listed) { out.errors.push(`list diagnostics/${folder.name}: ${listed.error}`); continue }
+    const files = listed.entries.filter((f) => !!f.id && !!f.created_at && f.created_at < cutoff)
+    if (files.length === 0) continue
+    const reqIds = files.map((f) => f.name.replace(/\.tar\.gz$/, ''))
+    const { data: refs, error: rErr } = await svc
+      .from('diagnostic_bundles').select('request_id').in('request_id', reqIds.filter((x) => UUID_RE.test(x)))
+    if (rErr) { out.errors.push(`diagnostic_bundles refs: ${rErr.message}`); continue }
+    const known = new Set(((refs ?? []) as { request_id: string }[]).map((r) => r.request_id))
+    const orphans = files.filter((f) => !known.has(f.name.replace(/\.tar\.gz$/, ''))).map((f) => `${folder.name}/${f.name}`)
+    if (orphans.length === 0) continue
+    out.targets += orphans.length
+    if (dryRun) continue
+    const err = await removeObjects(svc, DIAG_BUCKET, orphans)
+    if (err) { out.failed += orphans.length; out.errors.push(`diagnostics orphan remove: ${err}`); continue }
+    out.deleted += orphans.length
+  }
+  return out
+}
+
 // ── まとめ ──────────────────────────────────────────────────────────────────
 
 async function guarded<T extends StepResult>(fn: () => Promise<T>, fallback: T): Promise<T> {
@@ -487,10 +545,11 @@ export async function runDataRetention(svc: SupabaseClient, opts: { now: Date; d
   const live_sessions = await guarded(() => purgeOlderThan(svc, 'live_sessions', 'started_at', cutoffs.live_sessions, dryRun), empty())
   const video_sessions = await guarded(
     () => purgeOlderThan(svc, 'video_sessions', 'created_at', cutoffs.video_sessions, dryRun, true), empty())
+  const diagnostics = await guarded(() => purgeDiagnostics(svc, now, dryRun), empty())
 
   const steps = {
     employee_faces_deactivated, employee_faces_unused, employee_names, employee_photo_orphans,
-    bcp_raw, admin_audit_log, live_sessions, video_sessions,
+    bcp_raw, admin_audit_log, live_sessions, video_sessions, diagnostics,
   }
   const ok = Object.values(steps).every((s) => s.errors.length === 0 && s.failed === 0)
   return { ok, dry_run: dryRun, now: now.toISOString(), cutoffs, steps }

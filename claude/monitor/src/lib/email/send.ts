@@ -376,7 +376,7 @@ export function edgeOfflineAlertEmail(p: EdgeHealthParams): { subject: string; h
     <tr><td style="padding:8px;background:#f5f5f5;font-weight:bold;border:1px solid #ddd">エッジ</td><td style="padding:8px;border:1px solid #ddd">${escapeHtml(p.edgeName)}</td></tr>
     <tr><td style="padding:8px;background:#f5f5f5;font-weight:bold;border:1px solid #ddd">最終応答</td><td style="padding:8px;border:1px solid #ddd">${escapeHtml(p.lastSeenAt)}</td></tr>
   </table>
-  <p>確認事項: エッジ電源/ネットワーク、cloudflared トンネル、edge-agent サービス。</p>
+  <p>確認事項: 拠点の録画サーバの電源・ネットワーク、外への回線（プロキシを使う現場はプロキシ）。拠点の画面の「設定 › 基本 › クラウド連携」の接続状態でも確かめられます。</p>
   <p><a href="${escapeHtml(p.monitorUrl)}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 20px;border-radius:4px;text-decoration:none;font-weight:bold">監視画面を開く</a></p>
   <hr style="margin:24px 0;border:none;border-top:1px solid #eee">
   <p style="font-size:12px;color:#999">${PRODUCT_NAME} 自動送信（死活監視）。</p>

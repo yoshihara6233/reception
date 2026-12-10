@@ -114,15 +114,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'not owned by this edge' }, { status: 403 })
   }
 
-  // clip_url / thumbnail_url は旧読者向け（エッジ実装 F76 と同じ扱い）。
-  let publicUrl: string | null = null
-  if (ok && clip.storage_path) {
-    publicUrl = svc.storage.from('bcp-clips').getPublicUrl(clip.storage_path).data.publicUrl
-  }
+  // clip_url / thumbnail_url には書かない (2026-12-11)。bcp-clips は非公開なので公開の URL では開けず、
+  // 読む側はすべて storage_path から署名付き URL を作る (F76)。以前は開けない公開の URL を書いていた
   await svc.from('bcp_clips').update({
     upload_status: ok ? 'completed' : 'failed',
-    clip_url:      publicUrl,
-    thumbnail_url: publicUrl,
+    clip_url:      null,
+    thumbnail_url: null,
   }).eq('id', clip.id)
   // イベントの前進は bcp_check_clips_complete トリガに任せる。
 

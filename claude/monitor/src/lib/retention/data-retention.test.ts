@@ -32,7 +32,7 @@ vi.mock('@/lib/aws/rekognition', () => ({
 
 import {
   bcpPathFromUrl, purgeBcpRaw, purgeDeactivatedEmployeeFaces, purgeDeactivatedEmployees,
-  purgeOlderThan, purgeOrphanEmployeePhotos, purgeUnusedEmployeeFaces, retentionCutoffs, runDataRetention,
+  purgeDiagnostics, purgeOlderThan, purgeOrphanEmployeePhotos, purgeUnusedEmployeeFaces, retentionCutoffs, runDataRetention,
 } from './data-retention'
 
 const NOW = new Date('2026-11-01T03:30:00Z')
@@ -252,7 +252,44 @@ describe('記録の表', () => {
       admin_audit_log: '2021-11-01T03:30:00.000Z',
       live_sessions: '2025-11-01T03:30:00.000Z',
       video_sessions: '2026-05-05T03:30:00.000Z',
+      diagnostics: '2026-10-02T03:30:00.000Z',
     })
+  })
+})
+
+describe('診断の束 (30 日・2026-12-11)', () => {
+  const E1 = '33333333-3333-4333-8333-333333333333'
+  const R_OLD = '44444444-4444-4444-8444-444444444444'
+  const R_NEW = '55555555-5555-4555-8555-555555555555'
+  const R_ORPHAN = '66666666-6666-4666-8666-666666666666'
+  const R_ORPHAN_NEW = '77777777-7777-4777-8777-777777777777'
+  beforeEach(() => {
+    db.rows('diagnostic_bundles').push(
+      { request_id: R_OLD, edge_id: E1, storage_path: `${E1}/${R_OLD}.tar.gz`, created_at: ago(40) },
+      { request_id: R_NEW, edge_id: E1, storage_path: `${E1}/${R_NEW}.tar.gz`, created_at: ago(5) },
+    )
+    put(`diagnostics/${E1}/${R_OLD}.tar.gz`, ago(40))
+    put(`diagnostics/${E1}/${R_NEW}.tar.gz`, ago(5))
+    put(`diagnostics/${E1}/${R_ORPHAN}.tar.gz`, ago(80))     // 行だけ消えて残ったもの
+    put(`diagnostics/${E1}/${R_ORPHAN_NEW}.tar.gz`, ago(2))  // 上げている途中かもしれない
+  })
+
+  it('30 日を過ぎた束 (行とファイル) と、30 日を過ぎた結び付きの無いファイルを消す', async () => {
+    const r = await purgeDiagnostics(svc(), NOW, false)
+    expect(r.errors).toEqual([])
+    expect(db.rows('diagnostic_bundles').map((x) => x.request_id)).toEqual([R_NEW])
+    expect(db.objects.has(`diagnostics/${E1}/${R_OLD}.tar.gz`)).toBe(false)
+    expect(db.objects.has(`diagnostics/${E1}/${R_ORPHAN}.tar.gz`)).toBe(false)
+    expect(db.objects.has(`diagnostics/${E1}/${R_NEW}.tar.gz`)).toBe(true)
+    expect(db.objects.has(`diagnostics/${E1}/${R_ORPHAN_NEW}.tar.gz`)).toBe(true)
+    expect(r.deleted).toBe(2)
+  })
+
+  it('dry_run は数えるだけ', async () => {
+    const r = await purgeDiagnostics(svc(), NOW, true)
+    expect(r.targets).toBe(2)
+    expect(db.rows('diagnostic_bundles')).toHaveLength(2)
+    expect(db.objects.has(`diagnostics/${E1}/${R_ORPHAN}.tar.gz`)).toBe(true)
   })
 })
 

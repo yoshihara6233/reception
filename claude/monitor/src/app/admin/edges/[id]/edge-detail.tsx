@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Trash2, Settings, Search, Plug, X } from 'lucide-react'
 import { otaRolloutView, type OtaRolloutStatus } from '@/lib/edge/ota-rollout'
 import { edgePkg } from '@/lib/admin/nvmsd-releases'
+import { runningAheadOfDesired } from '@/lib/ota/version-order'
 
 interface Camera {
   id?: string                 // undefined until saved
@@ -412,7 +413,9 @@ function NvmsdOtaPanel({ edge }: { edge: EdgePayload }) {
       .catch(() => setReleases([]))
   }, [])
 
-  const pending = !!edge.desired_agent_version && running !== edge.desired_agent_version
+  // 目標より新しい版で動いていれば、自動更新は何もしない (古い版へは戻さない・2026-12-11)
+  const ahead = runningAheadOfDesired(running, edge.desired_agent_version)
+  const pending = !!edge.desired_agent_version && running !== edge.desired_agent_version && !ahead
   const isAuto = edge.ota_mode === 'auto'
 
   // 「戻す」配備は不可（OTA_SPEC 付録A・2026-09-18 取り下げ）: 拠点側の検証が
@@ -463,7 +466,7 @@ function NvmsdOtaPanel({ edge }: { edge: EdgePayload }) {
             : !edge.desired_agent_version ? 'bg-slate-100 text-slate-600'
             : pending ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700')}>
           {/* 現地更新モードは配らないので、目標版が残っていても「更新待ち」にしない */}
-          {!isAuto ? '現地更新' : !edge.desired_agent_version ? '指示なし' : pending ? '更新待ち' : '目標版で稼働中'}
+          {!isAuto ? '現地更新' : !edge.desired_agent_version ? '指示なし' : pending ? '更新待ち' : ahead ? '目標より新しい版で稼働中（更新しません）' : '目標版で稼働中'}
         </span>
       </div>
 
