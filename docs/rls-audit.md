@@ -33,7 +33,7 @@
 
 - **[P1] ロール×テナント次元の authz 契約テストを常設化**（CI必須）。各 (role × tenant × store) で「見える/見えない」を**実DB統合テスト**で検証（staging DB 前提＝DR1）。service client 経路の越権を機械的に捕える唯一の手段。
 - **[P1] admin 読み取りの規約**: 他者/一覧を読む admin ルートは「`requireAdmin()` で認可 → service client で読む → コードで role/tenant フィルタ」を固定パターンに（[intereco-patterns §6] に記載済）。新規ルートのレビュー観点に追加。
-- **[P2] staging DB で `pg_policies` 実照合**: 本監査（静的）と本番/staging の実ポリシーを突合し、マイグレーション未反映の差分が無いか確認。
+- **[P2] staging DB で `pg_policies` 実照合**: 本監査（静的）と本番/staging の実ポリシーを突合し、マイグレーション未反映の差分が無いか確認。→ **2026-12-11 済**: `claude/monitor/scripts/policy-drift.py`（migration を当てた手元の DB と本番のカタログを比べる・`db-environments.md` §9）で、ポリシー 420・RLS 71 表・SECURITY DEFINER 52 本ともずれ 0。
 - **[P2] テナント分離硬化（C1）**: 代理店・多顧客フェーズ前に admin_users のテナント境界を強化（GA後の deployment_mode/dealer モデルと整合）。
 
 ## 4. 結論
