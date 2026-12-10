@@ -28,7 +28,7 @@
 | L13 | Cloudflare | Worker `intereco-edge-images`・`intereco-live-gate` | コードからは書かない | 残さない（`wrangler tail` で流れを見るだけ） | Cloudflare のアカウントの人 | 残さない |
 | L14 | GitHub | バックアップの実行の記録 | Actions のログ | GitHub | リポジトリの権限の人 | 要確認 |
 
-**ログの外部への転送はしていません。** Vercel のログの外部への転送（Log Drain）は**発注者の判断待ち**です。`[security]` の 90 日は、転送先を決めてから実現します（[data-classification.md](data-classification.md) §4 の D7）。
+**ログの外部への転送はしていません。** Vercel のログの外部への転送（Log Drain）は**しない**と決めました（2026-12-11 発注者の判断）。監査の記録は毎日 R2 の専用バケット（Bucket lock）へ書き出しているので、それを長く残す記録とします。`[security]` のログは Vercel のログの保持（プランによる）のままです（[data-classification.md](data-classification.md) §4 の D7）。
 
 ## 2. 層ごとの中身
 

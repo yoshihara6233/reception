@@ -89,7 +89,7 @@ JWT（アクセストークン）と Base64 の Cookie は**誰でも中身を�
 | 証跡の静止画の閲覧の記録 | `footage_access_log` | 180 日 | `/api/admin/vod/cleanup`※ |
 | 映像の閲覧の記録 | `live_sessions`（月ごとのパーティション） | **1 年**（決定 2026-10-30） | `started_at` が 1 年を過ぎた行を `/api/cron/data-retention` が消す（空になった古いパーティションは残る。落とすのは §5 の残） |
 | 回数の制限の記録 | `rate_limits`（鍵にメールアドレスと IP が入る） | 1 日 | `/api/admin/vod/cleanup`※ |
-| 安全の出来事 | Vercel のログ（`[security]`・利用者の ID・IP・パス・種類） | **90 日**（決定 2026-10-30） | **未実装**。Vercel のログの転送先（Log Drain）を決めてから、転送先の保持を 90 日にする。それまでは Vercel のログの保持（プランによる）のまま |
+| 安全の出来事 | Vercel のログ（`[security]`・利用者の ID・IP・パス・種類） | **90 日**（決定 2026-10-30） | **転送しない**（2026-12-11 発注者の判断）。Vercel のログの保持（プランによる）のまま。長く残す記録は、毎日 R2（Bucket lock）へ書き出す監査の記録 |
 
 ※ `/api/admin/vod/cleanup` は以前 POST と `x-cron-secret` しか受けず、Vercel Cron（GET・`Authorization: Bearer`）からは動いていませんでした。2026-10-29 に GET を受けるよう直しました（#432）。
 
@@ -125,7 +125,7 @@ JWT（アクセストークン）と Base64 の Cookie は**誰でも中身を�
 
 - `/api/admin/vod/cleanup` は 2026-10-29 に Vercel Cron の GET を受けるよう直した（#432）。本番の Cron の記録で毎日 200 になっていることを確かめる
 - 従業員の顔・氏名・BCP の生画像・閲覧の記録・管理操作の記録の削除は 2026-10-30 に入れた（`/api/cron/data-retention`）。残りは診断の束を定期の処理で確実に消すこと・`live_sessions` の空になった古いパーティションを落とすこと
-- 安全の出来事のログ（90 日）: Vercel のログの転送先（Log Drain）を決め、転送先の保持を 90 日にする
+- 安全の出来事のログ（90 日）: Log Drain は使わないと決めた（2026-12-11）。90 日の保持は Vercel のプランの保持に任せる
 - 旧世代（QR）の従業員の `employees.photo_url` の中身と置き場所を確かめる（`/api/cron/data-retention` は `face_photo_path` の写真だけを消す）
 - NVR のパスワードの暗号化の鍵（`SECRETS_ENC_KEY`）が無いと平文（`plain:`）で置く作りを、本番では断る形にする
 - 通知の Webhook の URL（`alarm_settings.notify_webhook_url`）を段階 S として扱う（店舗の担当の利用者が読める）
