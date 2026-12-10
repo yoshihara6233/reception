@@ -14,12 +14,15 @@
  * ので、本番では必ず設定する（未設定なら 503 で停止）。
  *
  * 通知先: ALERT_EMAILS（カンマ区切り）。未設定ならメールはスキップ（ログのみ）。
+ * 2026-12-11 から、無応答と復旧はその拠点のテナントのテナント管理者へも送る
+ * (lib/ops/tenant-alert-recipients.ts・文面は tenantEdgeOfflineEmail)。トンネル断は運用だけ。
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { allowedUpstreamOrigin } from '@/lib/proxy/upstream'
 import { createSupabaseService } from '@/lib/supabase/server'
 import {
   sendEmail, edgeOfflineAlertEmail, edgeRecoveredEmail,
+  tenantEdgeOfflineEmail, tenantEdgeRecoveredEmail,
   tunnelDownAlertEmail, tunnelRecoveredEmail, SECURITY_FROM_ADDRESS,
 } from '@/lib/email/send'
 import { sendOpsWebhook, opsWebhookConfigured } from '@/lib/ops/webhook'
@@ -30,6 +33,7 @@ import { MONITOR_STALE_SECONDS } from '@intereco/shared'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { appBaseUrl } from '@/lib/app-url'
 import { dbErrorCode } from '@/lib/api/db-error'
+import { tenantAdminRecipientsByStore, type RecipientClient } from '@/lib/ops/tenant-alert-recipients'
 
 interface EdgeRow {
   id: string
@@ -102,7 +106,30 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (error) return NextResponse.json({ error: dbErrorCode(error, '/api/cron/edge-health') }, { status: 500 })
 
   const edges = (data ?? []) as unknown as EdgeRow[]
-  let wentDown = 0, recovered = 0
+  let wentDown = 0, recovered = 0, tenantMails = 0
+
+  // 状態が変わる拠点だけ、テナント管理者の宛先を引く (毎回全部は引かない)
+  const changing = edges.filter((e) => {
+    if (!e.last_seen_at) return false
+    const stale = new Date(e.last_seen_at).getTime() < thresholdMs
+    return (stale && !e.alerted_at) || (!stale && !!e.alerted_at)
+  })
+  const tenantRecipients = changing.length > 0
+    ? await tenantAdminRecipientsByStore(supa as unknown as RecipientClient, changing.map((e) => e.store_id))
+    : new Map<string, string[]>()
+  const sendToTenant = async (e: EdgeRow, kind: 'offline' | 'recovered') => {
+    const to = e.store_id ? tenantRecipients.get(e.store_id) : undefined
+    if (!to || to.length === 0 || !e.store_id || !e.last_seen_at) return
+    const params = {
+      storeName: e.stores?.name ?? '(不明な拠点)',
+      lastSeenAt: jst(e.last_seen_at),
+      staleMin,
+      storeUrl: `${monitorUrl}/stores/${e.store_id}`,
+    }
+    const mail = kind === 'offline' ? tenantEdgeOfflineEmail(params) : tenantEdgeRecoveredEmail(params)
+    await sendEmail(to, mail.subject, mail.html, undefined, SECURITY_FROM_ADDRESS)
+    tenantMails++
+  }
 
   for (const e of edges) {
     // 一度も応答していないエッジ（last_seen_at NULL）は未設置扱い＝対象外。
@@ -124,6 +151,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         })
         await sendEmail(recipients, mail.subject, mail.html, undefined, SECURITY_FROM_ADDRESS)
       }
+      await sendToTenant(e, 'offline')
       // 第2経路（是正5）: メール未設定/見落とし対策の運用 Webhook（設定時のみ）。
       await sendOpsWebhook(
         `🔴 エッジ無応答: ${e.stores?.name ?? '(不明な拠点)'} / ${e.name ?? e.id.slice(0, 8)}`
@@ -144,6 +172,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         })
         await sendEmail(recipients, mail.subject, mail.html, undefined, SECURITY_FROM_ADDRESS)
       }
+      await sendToTenant(e, 'recovered')
       await sendOpsWebhook(
         `🟢 エッジ復旧: ${e.stores?.name ?? '(不明な拠点)'} / ${e.name ?? e.id.slice(0, 8)}（最終応答 ${jst(e.last_seen_at)}）`,
       )
@@ -248,6 +277,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     tunnelAlertAfterSec: TUNNEL_ALERT_AFTER_SEC,
     staleSec,
     recipients: recipients.length,
+    tenantMails,
     webhook: opsWebhookConfigured(),
     // 通知経路ゼロでダウンを検知した場合の警告（ログ/監視で拾えるように明示）。
     unnotified: (wentDown > 0 || tunnelDown > 0) && recipients.length === 0 && !opsWebhookConfigured(),
