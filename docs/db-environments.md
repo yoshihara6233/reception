@@ -175,5 +175,5 @@ SECURITY DEFINER の関数と search_path、バケットの公開・非公開。
 
 | 日付 | 結果 |
 |---|---|
-| 2026-12-11 | ポリシー 420・RLS 71 表・SECURITY DEFINER 52 本とも**ずれ 0**。公開のバケットは `reports` だけ（巡回と月次の報告の PDF・別途直す） |
+| 2026-12-11 | ポリシー 420・RLS 71 表・SECURITY DEFINER 52 本とも**ずれ 0**。公開のバケットは `reports` だけ（巡回と月次の報告の PDF・#481 で非公開に）。Supabase Auth の新規登録（Allow new users to sign up）は**オフ**を画面で確認（自主診断 C-16 の 2 つとも確認済み） |
 

@@ -298,14 +298,29 @@ export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_DEFAULT_REGION=auto
 EP="https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com"
 aws s3 ls "s3://<R2_BACKUP_BUCKET>/db/2026/09/12/" --endpoint-url "$EP"
 
+#    （wrangler にログインしていれば、R2 の鍵なしで取れる。バケットは monitor-db-backup）
+#    npx wrangler r2 object get monitor-db-backup/db/2026/12/10/monitor-20261210T222916Z.sql.gz.gpg --remote --file dump.sql.gz.gpg
+
 # 2. 取得して復号・展開
+#    ★ パスフレーズは発注者のパスワード管理の「G・VMS-Cloud DB 控えの復号パスフレーズ」
+#      (2026-12-11 に作り直した。それ以前の世代は読めない・下の訓練 #2)。画面に出さず打ち込む
 aws s3 cp "s3://<R2_BACKUP_BUCKET>/db/2026/09/12/monitor-20260912T031700Z.sql.gz.gpg" . --endpoint-url "$EP"
-gpg --batch --decrypt --passphrase "<BACKUP_ENC_PASSPHRASE>" \
+gpg --pinentry-mode loopback --decrypt \
     --output restore.sql.gz monitor-20260912T031700Z.sql.gz.gpg
 gunzip restore.sql.gz
 
 # 3. スキーマを先に作る（データのみのダンプなので器が要る）
-bunx supabase db push   # ★ link 先が東京 vywvpcjbicrtcyvzmrwh か必ず確認
+#    ★ 戻し先は**新しい Supabase プロジェクト**（本番と同じ版の Auth）。本番へ db push はしない
+#      (docs/db-environments.md)。migration は 1 本ずつ db query -f で当てる
+supabase db query --db-url "<戻し先の URI>" -f supabase/migrations/<各ファイル>
+
+# 3b. ★ 過去の月の区画を作る（2026-12-11 の訓練で見つけた。これが無いと必ず止まる）
+#     migration が作るのは今月以降の区画だけ。ダンプには過去の月の live_sessions_YYYYMM・
+#     monitor_results_YYYYMM の COPY があり、「relation ... does not exist」で全体が戻る。
+#     ダンプの中の一番古い月から先月までを作る:
+grep -oE '^COPY public\.(live_sessions|monitor_results)_[0-9]{6}' restore.sql | sort -u   # 要る月を見る
+psql "<戻し先の URI>" -c "select public.create_live_sessions_partition(d::date), public.monitor_results_ensure_partition(d::date)
+                         from generate_series('<一番古い月>-01'::date, date_trunc('month', now()) - interval '1 month', '1 month') d"
 
 # 4. データを流し込む
 #    FK と トリガを止めないと投入順で落ちる。単一トランザクションで全か無かにする。
@@ -355,6 +370,10 @@ psql "<SESSION_POOLER_URI>" \
 2. 二次: 開発担当（本Runbook＋各RUNBOOK参照で復旧）。
 3. 外部依存: Supabase（DB/PITR/backup）・Vercel（deploy）・Cloudflare（tunnel）の各サポート/status。
 
+### 7.3b お客様への連絡（2026-12-11 発注者の判断）
+- 状況のページ（status page）は**作らない**。障害は、影響のあるテナントの**テナント管理者へメールなどで個別に連絡**する。
+- きっかけは §7.1 の知らせ（外からの死活監視・拠点の無応答・控えの停止）。連絡する人は運用担当。復旧したら同じ相手に復旧の連絡をする。
+
 ### 7.4 復旧後
 - 影響範囲・原因・復旧時刻を記録（`monitor_incidents` or 運用ログ）。
 - RTO/RPO を本目標と比較し、逸脱があれば §6 等の恒久対策を検討。
@@ -362,6 +381,17 @@ psql "<SESSION_POOLER_URI>" \
 ---
 
 ## 8. 訓練記録
+
+### 訓練 #2 — 毎時の控え（R2）からのデータ復旧（2026-12-11・実施完了）
+- **シナリオ**: 本番 DB のデータを失った → R2 の毎時の控えから戻す（§6.2）。戻し先は migration を全部当てた手元の DB（本番には触れない）。
+- **手順と時間**: R2 から取得 3 秒（4.0 MB）→ 復号 → 流し込み 1 秒未満（15.6 MB）→ 本番と主な 18 表の件数を突き合わせ。作業は約 10 分（パスフレーズの作り直しを除く）。
+- **結果**: tenants 2・stores 100・admin_users 8・recorder_cameras 250・bcp_events 260・alarm_events 692・security_reports 143・auth.users 15 など **18 表すべて一致**。
+- **見つけた穴（3 件）**:
+  1. **復号のパスフレーズが分からなかった** — GitHub の secret にしか無く、8 月からの控え（14 日分）は**すべて戻せない状態**だった（Supabase の毎日の控え 7 日分は別にあった）。→ 作り直して**発注者のパスワード管理に保存**し、GitHub の secret を入れ替え、その値で復号できることを確かめた。古い世代は 14 日で消える。
+  2. **過去の月の区画が無いと流し込みが止まる** — migration は今月以降の区画しか作らない。新しいプロジェクトへ戻しても同じ場所で止まる（本番の復旧の妨げ）。→ §6.2 に手順 3b を足した。
+  3. **手元の Supabase CLI（2.107）の Auth が本番より古い** — 本番にある Auth の 7 表の列が手元に無く、その COPY で止まる（本番では 6 表が 0 行・残りは使い捨てのトークン 2 件）。訓練ではその 7 表と `auth.schema_migrations` を除いて流した。**本番の復旧の戻し先は新しい Supabase プロジェクト**（本番と同じ版）にする。手元で訓練するときは CLI を上げるか、同じように除く。
+- **判定**: ✅ R2 の毎時の控えから戻せることを、パスワード管理のパスフレーズで確かめた。
+- **次回**: 2027-06（半年ごと）。毎時の起動は Worker（§6.1）・控えが 90 分古くなればメール。
 
 ### 訓練 #1 — スキーマ復旧ドリル（2026-07-07・実施完了）
 - **シナリオ**: DB スキーマ喪失 → git baseline から全スキーマを再構築（S1.1 の中核）。
