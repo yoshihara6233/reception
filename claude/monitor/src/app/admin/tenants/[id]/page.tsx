@@ -3,7 +3,8 @@ import { notFound, redirect } from 'next/navigation'
 import { AdminShell } from '@/components/AdminShell'
 import { PageHeader } from '@/components/admin/PageHeader'
 import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/server'
-import { TenantForm, toFormStatus } from '../tenant-form'
+import { TenantForm } from '../tenant-form'
+import { toFormStatus } from '@/lib/tenant/labels'
 import { TenantDelete, type TenantDeleteCounts } from '../tenant-delete'
 
 export default async function EditTenantPage({ params }: { params: Promise<{ id: string }> }) {

@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { bcpAlertTypeLabel, bcpStatusLabel } from './labels'
 import { alarmKindLabel, alarmSourceLabel } from '@/lib/alarms/event-label'
-import { tenantStatusLabel } from '@/lib/tenant/labels'
+import { tenantStatusLabel, toFormStatus } from '@/lib/tenant/labels'
 
 describe('表示名', () => {
   it('BCP の種別と状態', () => {
@@ -22,5 +22,8 @@ describe('表示名', () => {
     expect(tenantStatusLabel('trial')).toBe('有効')
     expect(tenantStatusLabel('suspended')).toBe('停止')
     expect(tenantStatusLabel('custom')).toBe('custom')
+    expect(toFormStatus('trial')).toBe('active')
+    expect(toFormStatus('suspended')).toBe('suspended')
+    expect(toFormStatus(null)).toBe('active')
   })
 })

@@ -12,11 +12,6 @@ import { sameTenantName } from '@/lib/admin/tenant-name'
  */
 export type Status = 'active' | 'suspended'
 
-/** DB の値 (trial を含む) を画面の 2 つに寄せる。 */
-export function toFormStatus(s: string | null | undefined): Status {
-  return s === 'suspended' ? 'suspended' : 'active'
-}
-
 /** 停止したときに止まるものの数 (確認の欄に出す・編集のときだけ)。 */
 export interface SuspendImpact {
   users:  number
