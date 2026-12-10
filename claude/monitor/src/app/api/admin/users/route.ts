@@ -15,6 +15,7 @@
  *   - others: 403
  */
 import { NextRequest, NextResponse } from 'next/server'
+import { isEmailExists } from '@/lib/admin/auth-errors'
 import { passwordProblem } from '@/lib/auth/password-policy'
 import { invalidInput } from '@/lib/api/invalid-input'
 import { z } from 'zod'
@@ -88,10 +89,13 @@ export async function POST(req: NextRequest) {
     app_metadata:  initialPasswordMetadata(),
   })
   if (authErr || !createData?.user) {
-    return NextResponse.json(
-      { error: 'auth_create_failed', message: authErr?.message ?? 'unknown' },
-      { status: 500 },
-    )
+    // 同じメールのアカウントがあるときは、それと分かる形で返す (2026-12-10 の USB の通しで、
+    // 英語の auth_create_failed と Supabase の原文がそのまま画面に出た)
+    if (isEmailExists(authErr)) {
+      return NextResponse.json({ error: 'email_exists' }, { status: 409 })
+    }
+    console.error('[admin/users] アカウントを作れません', authErr?.message)
+    return NextResponse.json({ error: 'auth_create_failed' }, { status: 500 })
   }
 
   const authUserId = createData.user.id

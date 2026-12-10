@@ -83,8 +83,10 @@ export function UserForm({ mode, id, initial, tenants, stores, canCreateSuperAdm
 
     if (!res.ok) {
       const j = await res.json().catch(() => ({}))
-      // パスワードの決まりに合わないときは、理由の文だけを出す (ASVS 6.2.11)
-      setErr(j.error === 'password_policy' && j.message ? j.message : `${j.error ?? `保存失敗: ${res.status}`}${j.message ? ` (${j.message})` : ''}`)
+      // パスワードの決まりに合わないときは、理由の文だけを出す (ASVS 6.2.11)。
+      // ほかは日本語の文にする (2026-12-11・内部の英語の名前をそのまま出さない)
+      setErr(j.error === 'password_policy' && j.message ? j.message
+        : USER_ERRORS[j.error as string] ?? `保存できませんでした（${j.error ?? res.status}）`)
       return
     }
     setDone(true)
@@ -260,3 +262,21 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </label>
   )
 }
+
+/** 受け口のエラーの名前 → 画面の文 (users の POST・PUT)。 */
+const USER_ERRORS: Record<string, string> = {
+  email_exists:               'このメールアドレスは、すでに登録されています。別のアドレスを使うか、一覧からその利用者を編集してください（削除した利用者の場合も、同じアドレスは使えません）。',
+  auth_create_failed:         'アカウントを作れませんでした。時間をおいてやり直してください。',
+  profile_insert_failed:      '利用者の登録に失敗しました。時間をおいてやり直してください。',
+  update_failed:              '保存に失敗しました。時間をおいてやり直してください。',
+  password_update_failed:     'パスワードを変えられませんでした。時間をおいてやり直してください。',
+  invalid_body:               '入力内容を確かめてください。',
+  tenant_required:            'テナントを選んでください。',
+  cross_tenant_forbidden:     'ほかのテナントの利用者は操作できません。',
+  store_ids_cross_tenant:     'ほかのテナントの拠点は選べません。',
+  insufficient_role:          'この操作をする権限がありません。',
+  cannot_create_super_admin:  'スーパー管理者はここでは作れません。',
+  cannot_promote_super_admin: 'スーパー管理者には変えられません。',
+  not_found:                  '利用者が見つかりません（すでに削除された可能性があります）。',
+}
+

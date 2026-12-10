@@ -21,6 +21,11 @@ export interface ProvRow {
   nodesTotal: number | null
   errors24h: number | null
   healthFresh: boolean
+  /** 一度はつながったが、いまは生存報告が来ていない */
+  offline: boolean
+  lastSeenAt: string | null
+  /** 立ち上げ状況から外せる (1 時間以上つながっていない・全体管理者かテナント管理者) */
+  canRemove: boolean
 }
 
 type Issued = { id: string; token: string; short_code: string | null; expires_at: string; origin: string }
@@ -33,6 +38,20 @@ function fmtExpiry(iso: string): string {
   const h = Math.floor(ms / 3600_000)
   if (h >= 1) return `あと ${h} 時間`
   return `あと ${Math.max(1, Math.round(ms / 60_000))} 分`
+}
+
+/** 最後の生存報告の日時 (YYYY/MM/DD HH:mm・日本時間) */
+function fmtSeen(iso: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(new Date(iso).getTime() + 9 * 3600_000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`
+}
+
+const REMOVE_ERRORS: Record<string, string> = {
+  edge_online:       'この機器はいまもつながっているため、外せません（1 時間以上つながっていない機器だけを外せます）。',
+  not_found:         '機器が見つかりません（すでに外された可能性があります）。',
+  insufficient_role: 'この操作をする権限がありません。',
 }
 
 export function ProvisioningClient({ stores, rows, canIssue = true, canOpenEdge = false }: { stores: Store[]; rows: ProvRow[]; canIssue?: boolean; canOpenEdge?: boolean }) {
@@ -70,6 +89,26 @@ export function ProvisioningClient({ stores, rows, canIssue = true, canOpenEdge 
     const j = await res.json().catch(() => ({}))
     if (!res.ok) { alert(j.error === 'already_enrolled' ? '既に claim 済みのため再発行できません' : (j.error ?? `再発行失敗: ${res.status}`)); return }
     setIssued({ id: j.id, token: j.token, short_code: j.short_code ?? null, expires_at: j.expires_at, origin: window.location.origin })
+    router.refresh()
+  }
+
+  // つながっていない機器を立ち上げ状況から外す (2026-12-11)。入れ直した拠点の古い機器を、
+  // パートナー (テナント管理者) が自分で片付けられるようにした
+  const [removing, setRemoving] = useState<string | null>(null)
+  async function removeEdge(r: ProvRow) {
+    const ok = await askConfirm(
+      `「${r.storeName} / ${r.name}」の機器を外しますか？\n` +
+      `最後の報告: ${fmtSeen(r.lastSeenAt)}\n\n` +
+      'クラウドからこの機器の登録と、配下のカメラの発報の記録を削除します。元に戻せません。' +
+      '現地の G・VMS の録画には影響しません。同じ機器をもう一度つなぐときは、新しいコードを発行してください。',
+      { title: '機器を外す', confirmLabel: '外す', danger: true },
+    )
+    if (!ok) return
+    setRemoving(r.id)
+    const res = await fetch(`/api/admin/enrollments/${r.id}/remove-edge`, { method: 'POST' })
+    const j = await res.json().catch(() => ({}))
+    setRemoving(null)
+    if (!res.ok) { alert(REMOVE_ERRORS[j.error as string] ?? `外せませんでした（${j.error ?? res.status}）`); return }
     router.refresh()
   }
 
@@ -163,7 +202,7 @@ export function ProvisioningClient({ stores, rows, canIssue = true, canOpenEdge 
             </thead>
             <tbody>
               {rows.map((r) => {
-                const done = r.stage >= r.stages
+                const done = r.stage >= r.stages && !r.offline
                 return (
                   <tr key={r.id} className="border-t border-slate-100 align-top">
                     <td className="px-4 py-2.5">
@@ -178,8 +217,8 @@ export function ProvisioningClient({ stores, rows, canIssue = true, canOpenEdge 
                                   i < r.stage ? (done ? 'bg-emerald-500' : 'bg-blue-500') : 'bg-slate-200')} />
                         ))}
                       </div>
-                      <div className={'mt-1 text-[11px] ' + (done ? 'text-emerald-700' : 'text-blue-700')}>
-                        {r.stage}/{r.stages}・{STAGE_LABELS[r.stage] ?? ''}
+                      <div className={'mt-1 text-[11px] ' + (done ? 'text-emerald-700' : r.offline ? 'text-amber-700' : 'text-blue-700')}>
+                        {r.offline ? '接続が切れています' : `${r.stage}/${r.stages}・${STAGE_LABELS[r.stage] ?? ''}`}
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-slate-600">
@@ -195,7 +234,10 @@ export function ProvisioningClient({ stores, rows, canIssue = true, canOpenEdge 
                           {r.errors24h != null && r.errors24h > 0 && (
                             <div className="text-amber-700">エラー24h {r.errors24h} 件</div>
                           )}
-                          {r.used && !r.healthFresh && r.stage >= 3 && (
+                          {r.offline && (
+                            <div className="text-amber-700">最後の報告 {fmtSeen(r.lastSeenAt)}</div>
+                          )}
+                          {r.used && !r.offline && !r.healthFresh && r.stage >= 3 && (
                             <div className="text-slate-400">死活報告 待ち</div>
                           )}
                         </div>
@@ -207,6 +249,12 @@ export function ProvisioningClient({ stores, rows, canIssue = true, canOpenEdge 
                           <button onClick={() => void reissue(r.id)}
                                   className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] hover:bg-slate-50">
                             再発行
+                          </button>
+                        )}
+                        {r.canRemove && (
+                          <button onClick={() => void removeEdge(r)} disabled={removing === r.id}
+                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] hover:bg-slate-50 disabled:opacity-50">
+                            {removing === r.id ? '外しています…' : 'この機器を外す'}
                           </button>
                         )}
                         {r.edgeId && canOpenEdge && (

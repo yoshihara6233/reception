@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/admin/PageHeader'
 import { GvmsTabs } from '@/components/admin/GvmsTabs'
 import { AdminDenied } from '@/components/admin/AdminDenied'
 import { requireAdmin } from '@/lib/admin/guard'
+import { EDGE_REMOVABLE_MS, EDGE_STALE_MS, silentFor } from '@/lib/admin/edge-offline'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { resolveAdminContext } from '@/lib/tenant/acting'
 import { getT } from '@/lib/i18n/server'
@@ -80,23 +81,30 @@ export default async function ProvisioningPage() {
       }
     }
 
-    const STALE_MS = 15 * 60_000
+    const STALE_MS = EDGE_STALE_MS
     const now = Date.now()
+    const canRemoveRole = guard.profile.role === 'super_admin' || guard.profile.role === 'tenant_admin'
     for (const e of list) {
+      // 使われたのに機器 (エッジ) が無い行は、機器を外した (削除した) 後の残り。立ち上げ状況に出さない
+      // (2026-12-11・以前は「2/6 現地でclaim」のまま残っていた)
+      if (e.used_at && !e.edge_id) continue
       const edge = e.edge_id ? edgeById.get(e.edge_id) : undefined
       const rec = e.edge_id ? recByEdge.get(e.edge_id) : undefined
       const health = rec?.health ?? null
       const healthFresh = !!rec?.health_at && now - new Date(rec.health_at).getTime() < STALE_MS
       const cameras = rec ? (camByRec.get(rec.id) ?? 0) : 0
       const heartbeat = !!edge?.last_seen_at
-
+      // 一度はつながったが、いまは生存報告が来ていない (2026-12-11・以前は古い機器も
+      // 「6/6 立ち上げ完了」のまま出ていた。完了は「いまつながっている」ときだけにする)
+      const offline = heartbeat && silentFor(edge?.last_seen_at, STALE_MS, now)
       // 段階: ①発行 ②claim ③heartbeat ④同期 ⑤health ⑥完了
       let stage = 1
       if (e.used_at) stage = 2
       if (heartbeat) stage = 3
       if (heartbeat && cameras > 0) stage = 4
       if (heartbeat && cameras > 0 && healthFresh) stage = 5
-      if (stage === 5) stage = 6 // health まで揃えば完了扱い
+      if (stage === 5 && !offline) stage = 6 // health まで揃い、いまつながっていれば完了扱い
+      if (offline && stage > 3) stage = 3     // 切れている間は「初回heartbeat」まで戻して見せる
 
       rows.push({
         id: e.id,
@@ -114,6 +122,10 @@ export default async function ProvisioningPage() {
         errors24h: (health && typeof health.errors === 'object' && health.errors
           ? ((health.errors as Record<string, unknown>).count_24h as number | undefined) : undefined) ?? null,
         healthFresh,
+        offline,
+        lastSeenAt: edge?.last_seen_at ?? null,
+        // 外せるのは全体管理者とテナント管理者、1 時間以上つながっていない機器だけ (受け口も同じ条件)
+        canRemove: canRemoveRole && !!e.edge_id && silentFor(edge?.last_seen_at, EDGE_REMOVABLE_MS, now),
       })
     }
   }
