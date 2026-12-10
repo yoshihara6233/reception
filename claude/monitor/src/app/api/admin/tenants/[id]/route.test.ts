@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   /** Storage の置き場（`<bucket>/<path>`） */
   objects: new Set<string>(),
   storageFail: false,
+  /** tenants.update に渡った中身 (PUT の試験) */
+  updates: [] as Row[],
 }))
 
 vi.mock('@/lib/admin/guard', () => ({ requireAdmin: async () => h.guard }))
@@ -52,6 +54,7 @@ vi.mock('@/lib/supabase/server', () => ({
       }
       const b = {
         select(s: string, opts?: { head?: boolean }) { sel = s; head = !!opts?.head; return b },
+        update(patch: Row) { h.updates.push(patch); return b },
         eq() { return b },
         in() { return b },
         maybeSingle: async () => result(),
@@ -90,7 +93,7 @@ vi.mock('@/lib/supabase/server', () => ({
   },
 }))
 
-import { DELETE } from './route'
+import { DELETE, PUT } from './route'
 
 const superGuard = {
   ok: true,
@@ -122,6 +125,49 @@ beforeEach(() => {
   h.audits = []
   h.objects = new Set(['feedback-attachments/t1/a', 'feedback-attachments/t1/b', 'feedback-attachments/t2/c', 'diagnostics/t1/x'])
   h.storageFail = false
+  h.updates = []
+})
+
+function put(body: unknown) {
+  const req = new NextRequest('http://localhost/api/admin/tenants/t1', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json' },
+  })
+  return PUT(req, { params: Promise.resolve({ id: 't1' }) })
+}
+
+describe('PUT /api/admin/tenants/[id] — 停止の確認 (2026-12-11)', () => {
+  it('有効 → 停止で名前が無ければ 400 confirm_required、何も書かない', async () => {
+    h.tenant = { id: 't1', name: '某家電量販店様 デモ', status: 'active' }
+    const res = await put({ status: 'suspended' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe('confirm_required')
+    expect(h.updates).toHaveLength(0)
+  })
+
+  it('古い trial の行から停止にするときも確認を求める', async () => {
+    h.tenant = { id: 't1', name: '某家電量販店様 デモ', status: 'trial' }
+    const res = await put({ status: 'suspended', confirm_name: '別のテナント' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe('name_mismatch')
+    expect(h.updates).toHaveLength(0)
+  })
+
+  it('名前が一致すれば停止する。confirm_name は DB にも監査ログにも書かない', async () => {
+    h.tenant = { id: 't1', name: '某家電量販店様　デモ', status: 'active' }
+    const res = await put({ status: 'suspended', confirm_name: '某家電量販店様 デモ' })
+    expect(res.status).toBe(200)
+    expect(h.updates).toEqual([{ status: 'suspended' }])
+    expect(h.audits[0]?.changes).toEqual({ status: 'suspended' })
+  })
+
+  it('すでに停止しているテナントの保存と、停止 → 有効には確認を求めない', async () => {
+    h.tenant = { id: 't1', name: '某家電量販店様 デモ', status: 'suspended' }
+    expect((await put({ status: 'suspended', name: '某家電量販店様 デモ' })).status).toBe(200)
+    expect((await put({ status: 'active' })).status).toBe(200)
+    expect(h.updates).toHaveLength(2)
+  })
 })
 
 describe('DELETE /api/admin/tenants/[id] — 安全策', () => {

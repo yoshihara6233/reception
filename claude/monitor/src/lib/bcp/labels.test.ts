@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { bcpAlertTypeLabel, bcpStatusLabel } from './labels'
 import { alarmKindLabel, alarmSourceLabel } from '@/lib/alarms/event-label'
-import { planLabel, tenantStatusLabel } from '@/lib/tenant/labels'
+import { tenantStatusLabel } from '@/lib/tenant/labels'
 
 describe('表示名', () => {
   it('BCP の種別と状態', () => {
@@ -17,9 +17,10 @@ describe('表示名', () => {
     expect(alarmKindLabel('custom_x', 'webhook')).toBe('custom_x')
     expect(alarmSourceLabel('nvms')).toBe('拠点の G・VMS')
   })
-  it('料金プランとテナントの状態', () => {
-    expect(planLabel('starter')).toBe('スターター')
-    expect(tenantStatusLabel('trial')).toBe('トライアル')
-    expect(planLabel('custom')).toBe('custom')
+  it('テナントの状態 (有効と停止の 2 つ・古い trial は有効と出す)', () => {
+    expect(tenantStatusLabel('active')).toBe('有効')
+    expect(tenantStatusLabel('trial')).toBe('有効')
+    expect(tenantStatusLabel('suspended')).toBe('停止')
+    expect(tenantStatusLabel('custom')).toBe('custom')
   })
 })
