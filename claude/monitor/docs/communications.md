@@ -114,7 +114,7 @@
 |---|---|---|
 | C-1 | `/api/cron/edge-health` の死活の確認は、`go2rtc_host` が許可の外でも鍵なしで送る（書けるのは運営だけ）。許可の外なら送らない形にできるか検討する | 13.2.4・13.2.5 |
 | C-2 | Vercel の外向きの通信全体の許可リストが無い。代わりの手段（固定 IP での絞りなど）は発注者と検討する | 13.2.5 |
-| C-3 | 発報の Webhook は、名前を引いた先が内部の住所のものを見分けられない | 13.2.5 |
+| C-3 | ~~発報の Webhook は、名前を引いた先が内部の住所のものを見分けられない~~ → **2026-12-11 済**: 送るときに名前を引き、内部の住所が 1 つでもあれば送らない（`resolvesToInternal`）。名前の引き直しの間の差し替え（DNS rebinding）は残るが、転送を追わず 5 秒で打ち切る | 13.2.5 |
 | C-4 | BCP の報告書の字形を `cdn.jsdelivr.net` の `@main`（版を固定しない）から取っている。巡回と月次の PDF は同梱の `fonts/` を使っている（`src/lib/security/patrol-report.ts`・`src/lib/reports/monthly-pdf.ts`）ので、そろえるか検討する | 13.1.1 |
 | C-5 | `jalert-poller` の `fetchDetail` は、フィードの `<link>` のホストを確かめない。気象庁のホストに絞れるか検討する | 13.2.5 |
 | C-6 | `go2rtc_host`・`live_rtsp`・`nvr_endpoint` の保存のときの形の検査が弱い（`input-validation.md` §7 の R-4） | 2.2.1 |

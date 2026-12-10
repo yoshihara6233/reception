@@ -196,7 +196,8 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, opts: FakeDbOptio
        */
       async list(prefix: string, o?: { limit?: number; offset?: number }) {
         if (storageFail.list) return fail('list')
-        const head = `${bucket}/${prefix}/`
+        // 空の prefix は根 (本物の list('') と同じ・2026-12-11)
+        const head = prefix ? `${bucket}/${prefix}/` : `${bucket}/`
         const folders = new Set<string>()
         const files: { name: string; id: string; created_at: string }[] = []
         for (const [k, v] of objects) {

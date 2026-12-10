@@ -5,6 +5,7 @@ import { PageHeader, LinkBtn } from '@/components/admin/PageHeader'
 import { AdminDenied } from '@/components/admin/AdminDenied'
 import { requireSuperAdmin } from '@/lib/admin/guard'
 import { getT } from '@/lib/i18n/server'
+import { runningAheadOfDesired } from '@/lib/ota/version-order'
 
 interface Row {
   id: string
@@ -23,6 +24,8 @@ interface Row {
 function otaPending(e: Row): boolean {
   if (!e.desired_agent_version || e.ota_mode !== 'auto') return false
   const running = (e.agent_version ?? '').replace(/^nvmsd\//, '')
+  // 目標より新しい版で動いていれば、自動更新は何もしない (古い版へは戻さない)。待ちと出さない
+  if (runningAheadOfDesired(running, e.desired_agent_version)) return false
   return running !== e.desired_agent_version
 }
 

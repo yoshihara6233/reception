@@ -83,7 +83,7 @@ JWT（アクセストークン）と Base64 の Cookie は**誰でも中身を�
 | BCP の生画像 | Storage `bcp-clips`（`<発令の id>/` 以下）・`bcp_clips`・`bcp_grid_shots` | **90 日**（決定 2026-10-30。案の 1 年から短くした） | 発令（`bcp_events.created_at`）から 90 日を過ぎたら `/api/cron/data-retention` が置き場のファイルと行を消し、`bcp_events.raw_purged_at` に印を付ける。発令の行・レポートは残る。消した後は PDF の作り直しと録画の取り直しを断る（確認済みの PDF を画像の無いもので上書きしない） |
 | BCP・巡回・月次のレポート（PDF） | Storage `bcp-reports`・`reports` | **契約の終わりまで**（決定 2026-10-30） | 自動では消さない。契約の終わりにテナントの削除（運営・`DELETE /api/admin/tenants/[id]`）で配下ごと消す |
 | 要望の添付 | Storage `feedback-attachments` | 365 日 | `/api/cron/feedback-attachments`（種類と大きさと sha256 は残す） |
-| 診断の束 | Storage `diagnostics` | 30 日 | 同じ機器で次の束を頼んだときにだけ消す（定期の処理で確実に消すのは §5 の残） |
+| 診断の束 | Storage `diagnostics` | 30 日 | 毎日の保持の処理（`/api/cron/data-retention` の `diagnostics`）で、30 日を過ぎた束と、行の無い置き場のファイルを消す（2026-12-11） |
 | 利用者の情報 | `auth.users`・`admin_users`（メール・表示名・役割） | アカウントを消すまで | 管理の画面で消す |
 | 管理操作の記録 | `admin_audit_log` | **5 年**（決定 2026-10-30） | `ts` が 5 年を過ぎた行を `/api/cron/data-retention` が消す |
 | 証跡の静止画の閲覧の記録 | `footage_access_log` | 180 日 | `/api/admin/vod/cleanup`※ |
@@ -124,13 +124,13 @@ JWT（アクセストークン）と Base64 の Cookie は**誰でも中身を�
 ## 5. 残（この文書を書いて見つけたもの）
 
 - `/api/admin/vod/cleanup` は 2026-10-29 に Vercel Cron の GET を受けるよう直した（#432）。本番の Cron の記録で毎日 200 になっていることを確かめる
-- 従業員の顔・氏名・BCP の生画像・閲覧の記録・管理操作の記録の削除は 2026-10-30 に入れた（`/api/cron/data-retention`）。残りは診断の束を定期の処理で確実に消すこと・`live_sessions` の空になった古いパーティションを落とすこと
+- 従業員の顔・氏名・BCP の生画像・閲覧の記録・管理操作の記録の削除は 2026-10-30 に入れた（`/api/cron/data-retention`）。診断の束も 2026-12-11 に足した。残りは `live_sessions` の空になった古いパーティションを落とすこと
 - 安全の出来事のログ（90 日）: Log Drain は使わないと決めた（2026-12-11）。90 日の保持は Vercel のプランの保持に任せる
 - 旧世代（QR）の従業員の `employees.photo_url` の中身と置き場所を確かめる（`/api/cron/data-retention` は `face_photo_path` の写真だけを消す）
-- NVR のパスワードの暗号化の鍵（`SECRETS_ENC_KEY`）が無いと平文（`plain:`）で置く作りを、本番では断る形にする
+- ~~NVR のパスワードの暗号化の鍵が無いと平文で置く作りを、本番では断る形にする~~ → **2026-12-11 済**: Vercel の Production では鍵が読めなければ保存を断る（`packages/shared/src/secret-codec.ts`）
 - 通知の Webhook の URL（`alarm_settings.notify_webhook_url`）を段階 S として扱う（店舗の担当の利用者が読める）
 - レポート（PDF）を `/storage/v1/object/public/reports/…` の URL で渡している。`reports` バケットが公開なら、非公開にして署名 URL へ替える
-- `bcp-clips` は非公開にしたが、`/api/edge/bcp-grid-complete` が公開の URL（`getPublicUrl`）を `clip_url` に書き続けている（表示は署名 URL なので漏れはしないが、使えない URL が残る）
+- ~~`/api/edge/bcp-grid-complete` が公開の URL を `clip_url` に書き続けている~~ → **2026-12-11 済**: 書かない（読む側は `storage_path` から署名 URL）
 
 ## 6. 見直し
 

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Trash2, Upload } from 'lucide-react'
 import { PKG_ARCHES, PKG_FORMATS, edgePkg, type PkgArch, type PkgFormat } from '@/lib/admin/nvmsd-releases'
+import { runningAheadOfDesired } from '@/lib/ota/version-order'
 
 interface Release {
   id: string
@@ -235,7 +236,8 @@ export function ReleasesClient({ releases, edges }: { releases: Release[]; edges
               const running = (e.agent_version ?? '').replace(/^nvmsd\//, '')
               const pkg = edgePkg(e)
               // 目標版はあるが、この拠点の形式・arch の配布物が無い（拠点は 204・届かない）。
-              const missing = !!e.desired_agent_version && running !== e.desired_agent_version &&
+              const ahead = runningAheadOfDesired(running, e.desired_agent_version)
+              const missing = !ahead && !!e.desired_agent_version && running !== e.desired_agent_version &&
                 !releases.some((r) => r.version === e.desired_agent_version && r.pkg_format === pkg.format && r.pkg_arch === pkg.arch)
               const state = missing
                 ? { label: `${pkg.format} / ${pkg.arch} の配布物が未登録`, cls: 'bg-red-100 text-red-700' }
@@ -243,6 +245,8 @@ export function ReleasesClient({ releases, edges }: { releases: Release[]; edges
                 ? { label: '指示なし', cls: 'bg-slate-100 text-slate-500' }
                 : running === e.desired_agent_version
                   ? { label: '一致', cls: 'bg-emerald-100 text-emerald-700' }
+                  : ahead
+                  ? { label: '目標より新しい版で稼働中（更新しません）', cls: 'bg-slate-100 text-slate-600' }
                   : { label: e.update_force ? '即時更新待ち' : '更新待ち（時間帯内に適用）', cls: 'bg-amber-100 text-amber-700' }
               return (
                 <tr key={e.id} className="border-t border-slate-100">
