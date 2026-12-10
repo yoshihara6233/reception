@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { AdminShell } from '@/components/AdminShell'
 import { PageHeader } from '@/components/admin/PageHeader'
 import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/server'
-import { TenantForm, type Plan, type Status } from '../tenant-form'
+import { TenantForm, toFormStatus } from '../tenant-form'
 import { TenantDelete, type TenantDeleteCounts } from '../tenant-delete'
 
 export default async function EditTenantPage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +19,7 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
   const svc = createSupabaseService()
   const { data: tenant } = await svc
     .from('tenants')
-    .select('id, name, plan, status, slug, opt_patrol, opt_alarm, opt_baggage, max_stores, max_patrol, max_alarm, max_baggage, report_day, feedback_enabled, stores(count)')
+    .select('id, name, status, slug, opt_patrol, opt_alarm, opt_baggage, max_stores, max_patrol, max_alarm, max_baggage, report_day, feedback_enabled, stores(count)')
     .eq('id', id)
     .single()
   if (!tenant) notFound()
@@ -42,8 +42,10 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
   // 削除の欄は、停止 (suspended) にして保存したテナントにだけ出す (2026-10-05 の利用者の指示)。
   // 普段の編集画面に「元に戻せない操作」を並べない。消える件数 (拠点 → エッジ → レコーダ →
   // カメラと辿る) も、出すときだけ数える
+  // 件数は停止の確認の欄 (利用者・拠点・エッジ) でも使うので、いつも数える (2026-12-11)
   const suspended = tenant.status === 'suspended'
-  const deleteCounts = suspended ? await countForDelete(svc, id, storeCount) : null
+  const counts = await countForDelete(svc, id, storeCount)
+  const deleteCounts = suspended ? counts : null
 
   return (
     <AdminShell pathname="/admin/tenants" section="admin">
@@ -69,8 +71,7 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
           id={id}
           initial={{
             name:        tenant.name,
-            plan:        tenant.plan as Plan,
-            status:      tenant.status as Status,
+            status:      toFormStatus(tenant.status as string),
             slug:        tenant.slug,
             opt_patrol:  !!tenant.opt_patrol,
             opt_alarm:   !!tenant.opt_alarm,
@@ -83,6 +84,7 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
             feedback_enabled: tenant.feedback_enabled !== false,
           }}
           usage={{ stores: storeCount, patrol: patrolOn, alarm: alarmOn, baggage: baggageOn }}
+          impact={{ users: counts.users, stores: counts.stores, edges: counts.edges }}
         />
 
         {deleteCounts && (

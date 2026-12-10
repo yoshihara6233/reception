@@ -7,7 +7,8 @@
  *
  * 注意: tenants.plan の DB デフォルトは 'trial' だが CHECK 制約は
  * starter/standard/enterprise のみ許可＝デフォルト依存は制約違反になる。
- * 必ず plan を明示送信する（フォーム既定 'starter'）。
+ * 画面からプランの欄は外した (2026-12-11・表示だけで何にも効いていなかった) が、列は残るので、
+ * 受け口の既定 'starter' で必ず入れる。状態の既定も 'active' にした (「トライアル」も効き目が無かった)。
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { invalidInput } from '@/lib/api/invalid-input'
@@ -20,7 +21,7 @@ import { dbErrorCode } from '@/lib/api/db-error'
 const Body = z.object({
   name:   z.string().trim().min(1).max(120),
   plan:   z.enum(['starter', 'standard', 'enterprise']).default('starter'),
-  status: z.enum(['active', 'suspended', 'trial']).default('trial'),
+  status: z.enum(['active', 'suspended', 'trial']).default('active'),
   slug:   z.string().trim().toLowerCase().min(1).max(64).regex(/^[a-z0-9-]+$/, 'slug_format')
             .nullable().optional(),
   // オプション機能（巡回/発報/検査）。新規は既定 OFF ＝契約で個別に有効化。
