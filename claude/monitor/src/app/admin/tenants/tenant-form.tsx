@@ -3,14 +3,29 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { PLAN_LABELS as PLAN_LABELS_ALL, TENANT_STATUS_LABELS } from '@/lib/tenant/labels'
+import { sameTenantName } from '@/lib/admin/tenant-name'
 
-export type Plan   = 'starter' | 'standard' | 'enterprise'
-export type Status = 'active' | 'suspended' | 'trial'
+/**
+ * テナントの状態。画面で選べるのは「有効 (active)」と「停止 (suspended)」の 2 つだけ
+ * (2026-12-11 発注者の指摘)。料金プランと「トライアル」は、表示だけで何にも効いていなかったので
+ * 欄ごと外した (lib/tenant/labels.ts)。DB に残る古い trial は、読み込むときに active として扱う。
+ */
+export type Status = 'active' | 'suspended'
+
+/** DB の値 (trial を含む) を画面の 2 つに寄せる。 */
+export function toFormStatus(s: string | null | undefined): Status {
+  return s === 'suspended' ? 'suspended' : 'active'
+}
+
+/** 停止したときに止まるものの数 (確認の欄に出す・編集のときだけ)。 */
+export interface SuspendImpact {
+  users:  number
+  stores: number
+  edges:  number
+}
 
 export interface TenantInitial {
   name:        string
-  plan:        Plan
   status:      Status
   slug:        string | null
   opt_patrol:  boolean
@@ -35,33 +50,43 @@ export interface TenantUsage {
   baggage: number
 }
 
-// 表示名は一覧と同じ表から引く。内部名 (starter など) は画面に出さない (2026-11-04・シナリオ試験の所見)
-const PLAN_LABELS: Record<Plan, string> = PLAN_LABELS_ALL as Record<Plan, string>
-const STATUS_LABELS: Record<Status, string> = TENANT_STATUS_LABELS as Record<Status, string>
 const ERR_LABELS: Record<string, string> = {
+  confirm_required: '停止するには、確認のためテナント名を入力してください',
+  name_mismatch:    'テナント名が一致しません',
   slug_taken:      'そのスラッグは既に使われています',
   super_admin_only: 'テナント操作は全体管理者のみ可能です',
   invalid_body:    '入力内容を確認してください',
 }
 
-export function TenantForm({ mode, id, initial, usage }: {
-  mode: 'create' | 'edit'; id?: string; initial: TenantInitial; usage?: TenantUsage
+export function TenantForm({ mode, id, initial, usage, impact }: {
+  mode: 'create' | 'edit'; id?: string; initial: TenantInitial; usage?: TenantUsage; impact?: SuspendImpact
 }) {
   const router = useRouter()
   const [form, setForm] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [err,  setErr]  = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  // 停止の確認 (2026-12-11 発注者の指摘)。以前は「停止」を選んで保存するだけで、確認なしに
+  // テナントの利用者全員と拠点のつなぎ込みが止まった。有効 → 停止に変えるときだけ、
+  // 止まるものを見せてテナント名を打ち込ませる。停止 → 有効は確認しない (止める操作ではない)。
+  // サーバ (PUT /api/admin/tenants/[id]) も同じ条件を確かめる
+  const [savedStatus, setSavedStatus] = useState<Status>(initial.status)
+  const [confirmName, setConfirmName] = useState('')
+  const suspending = mode === 'edit' && savedStatus !== 'suspended' && form.status === 'suspended'
+  const confirmOk  = !suspending || sameTenantName(confirmName, initial.name)
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
+    if (!confirmOk) {
+      setErr('停止するには、確認のためテナント名を入力してください')
+      return
+    }
     setErr(null); setDone(false); setBusy(true)
 
     const url    = mode === 'create' ? '/api/admin/tenants' : `/api/admin/tenants/${id}`
     const method = mode === 'create' ? 'POST' : 'PUT'
     const body: Record<string, unknown> = {
       name:        form.name,
-      plan:        form.plan,
       status:      form.status,
       slug:        form.slug?.trim() ? form.slug.trim().toLowerCase() : null,
       opt_patrol:  form.opt_patrol,
@@ -74,6 +99,7 @@ export function TenantForm({ mode, id, initial, usage }: {
       report_day:  form.report_day,
       feedback_enabled: form.feedback_enabled,
     }
+    if (suspending) body.confirm_name = confirmName
 
     const res = await fetch(url, {
       method,
@@ -88,6 +114,8 @@ export function TenantForm({ mode, id, initial, usage }: {
       return
     }
     setDone(true)
+    setSavedStatus(form.status)
+    setConfirmName('')
     if (mode === 'create') {
       router.push('/admin/tenants')
       router.refresh()
@@ -103,24 +131,39 @@ export function TenantForm({ mode, id, initial, usage }: {
                className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm" placeholder="例: 株式会社◯◯" />
       </Field>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="プラン *">
-          <select value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value as Plan })}
-                  className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
-            {(['starter', 'standard', 'enterprise'] as Plan[]).map((p) => (
-              <option key={p} value={p}>{PLAN_LABELS[p]}</option>
-            ))}
-          </select>
-        </Field>
+      {/* 新しいテナントは「有効」で作る。停止は編集の画面からだけ (止まるものを数えて見せるため) */}
+      {mode === 'edit' && (
         <Field label="ステータス *">
-          <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as Status })}
-                  className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
-            {(['trial', 'active', 'suspended'] as Status[]).map((s) => (
-              <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-            ))}
+          <select value={form.status}
+                  onChange={(e) => { setForm({ ...form, status: e.target.value as Status }); setConfirmName(''); setErr(null) }}
+                  className="w-48 rounded border border-slate-300 px-2 py-1.5 text-sm">
+            <option value="active">有効</option>
+            <option value="suspended">停止</option>
           </select>
+          <p className="mt-1 text-[11px] text-slate-500">
+            停止すると、このテナントの利用者はクラウドに入れなくなり、拠点の G・VMS からの受信も止まります。現場の録画は止まりません。データは消えません。
+          </p>
         </Field>
-      </div>
+      )}
+
+      {suspending && (
+        <div role="alert" className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-3 text-xs text-slate-700">
+          <p className="font-bold text-amber-800">このテナントを停止します。保存すると、すぐに次のとおりになります。</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            <li>利用者 {(impact?.users ?? 0).toLocaleString()} 人がクラウドに入れなくなります（画面も API も使えません）。</li>
+            <li>拠点 {(impact?.stores ?? 0).toLocaleString()} か所・エッジ {(impact?.edges ?? 0).toLocaleString()} 台の G・VMS は、クラウドへつなげなくなります（通知・遠隔視聴・自動更新が止まります）。</li>
+            <li>現場の録画は止まりません。データも消えません。「有効」に戻して保存すれば元どおりになります。</li>
+          </ul>
+          <label className="block pt-1">
+            <span className="mb-1 block text-[11px] font-bold tracking-wider text-slate-600">
+              確認のため、テナント名「{initial.name}」を入力
+            </span>
+            <input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} autoComplete="off"
+                   aria-label="停止するテナントの名前"
+                   className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm" placeholder="ここにテナント名を入力" />
+          </label>
+        </div>
+      )}
 
       <Field label="スラッグ (任意・英小文字/数字/ハイフン)">
         <input value={form.slug ?? ''} onChange={(e) => setForm({ ...form, slug: e.target.value || null })}
@@ -216,9 +259,9 @@ export function TenantForm({ mode, id, initial, usage }: {
               className="rounded border border-slate-300 bg-white px-4 py-1.5 text-sm text-slate-600 hover:bg-slate-50">
           キャンセル
         </Link>
-        <button type="submit" disabled={busy}
+        <button type="submit" disabled={busy || !confirmOk}
                 className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-          {busy ? '保存中…' : mode === 'create' ? '作成' : '保存'}
+          {busy ? '保存中…' : mode === 'create' ? '作成' : suspending ? '停止して保存' : '保存'}
         </button>
       </div>
     </form>

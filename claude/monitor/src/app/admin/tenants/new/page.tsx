@@ -27,7 +27,7 @@ export default async function NewTenantPage() {
         <TenantForm
           mode="create"
           initial={{
-            name: '', plan: 'starter', status: 'trial', slug: null,
+            name: '', status: 'active', slug: null,
             opt_patrol: false, opt_alarm: false, opt_baggage: false,
             max_stores: null, max_patrol: null, max_alarm: null, max_baggage: null,
             report_day: null,

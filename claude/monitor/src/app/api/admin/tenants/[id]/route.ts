@@ -55,6 +55,8 @@ const Body = z.object({
   report_day:  z.number().int().min(1).max(28).nullable().optional(),
   // 要望の受付（false = 入口を出さず、拠点からの要望も 409 feedback_disabled で断る）。
   feedback_enabled: z.boolean().optional(),
+  // 停止の確認 (2026-12-11)。有効 → 停止に変えるときだけ要る。DB には書かない
+  confirm_name: z.string().optional(),
 })
 
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -70,12 +72,25 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     return invalidInput(req, { error: 'invalid_body', detail: parsed.error.format() }, guard.user.id)
   }
 
-  const patch: Record<string, unknown> = { ...parsed.data }
+  const { confirm_name: confirmName, ...fields } = parsed.data
+  const patch: Record<string, unknown> = { ...fields }
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'no_fields' }, { status: 400 })
   // slug は空文字送信を NULL 化（未設定へ戻す）。
   if (patch.slug === '') patch.slug = null
 
   const svc = createSupabaseService()
+  // 停止の確認 (2026-12-11 発注者の指摘)。停止はテナントの利用者全員と拠点のつなぎ込みを
+  // その場で止めるので、有効 → 停止に変えるときはテナント名の打ち込みを求める。
+  // 画面 (tenant-form.tsx) だけの安全策にしない。すでに停止しているテナントの保存では求めない
+  if (fields.status === 'suspended') {
+    const { data: cur } = await svc.from('tenants').select('name, status').eq('id', id).maybeSingle()
+    if (!cur) return NextResponse.json({ error: 'not_found' }, { status: 404 })
+    const c = cur as { name: string; status: string }
+    if (c.status !== 'suspended') {
+      if (!confirmName) return NextResponse.json({ error: 'confirm_required' }, { status: 400 })
+      if (!sameTenantName(confirmName, c.name)) return NextResponse.json({ error: 'name_mismatch' }, { status: 400 })
+    }
+  }
   // 要望の受付の切り替えを記録するため、変える前の値を読む（送られてきたときだけ）
   let feedbackBefore: boolean | null = null
   if (typeof parsed.data.feedback_enabled === 'boolean') {
@@ -96,7 +111,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     targetType:  'tenant',
     targetId:    id,
     storeId:     null,
-    changes:     parsed.data,
+    changes:     fields,
   })
 
   if (feedbackBefore !== null && feedbackBefore !== parsed.data.feedback_enabled) {
