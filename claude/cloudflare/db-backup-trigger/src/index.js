@@ -13,10 +13,15 @@
 import {
   alertText, dispatchRequest, latestSuccessAt, latestSuccessRequest, parseEmails, shouldAlert,
 } from './logic.js'
+import { STATE_KEY, nextState, probe } from './health.js'
+
+const BACKUP_SUBJECT = '[緊急] DB の毎時の控えが止まっています'
 
 export default {
-  async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(run(env, Date.now()))
+  async scheduled(controller, env, ctx) {
+    // cron ごとに役目を分ける (wrangler.toml の [triggers])
+    if (controller.cron === '*/5 * * * *') ctx.waitUntil(watchHealth(env, Date.now()))
+    else ctx.waitUntil(run(env, Date.now()))
   },
   async fetch() {
     return new Response('not found', { status: 404 })
@@ -29,7 +34,7 @@ export async function run(env, now) {
   const token = env.GITHUB_TOKEN
   if (!token) {
     console.error('[db-backup-trigger] GITHUB_TOKEN が未設定です')
-    await notify(env, alertText({ ageMinutes: null, dispatchError: 'GITHUB_TOKEN が未設定です', repo }))
+    await notify(env, BACKUP_SUBJECT, alertText({ ageMinutes: null, dispatchError: 'GITHUB_TOKEN が未設定です', repo }))
     return
   }
 
@@ -67,10 +72,32 @@ export async function run(env, now) {
   // GitHub の予約の実行がまれに動いて控えが新しく見える間も、起動の失敗は 6 時間ごとに知らせる
   const alert = shouldAlert({ ageMinutes, staleMinutes, utcHour })
     || (dispatchError !== null && utcHour % 6 === 0)
-  if (alert) await notify(env, alertText({ ageMinutes, dispatchError, repo }))
+  if (alert) await notify(env, BACKUP_SUBJECT, alertText({ ageMinutes, dispatchError, repo }))
 }
 
-async function notify(env, text) {
+/** 外からの死活監視 (5 分ごと・src/health.js)。 */
+export async function watchHealth(env, now, fetchImpl = fetch) {
+  const url = env.HEALTH_URL
+  if (!url || !env.STATE) {
+    console.error('[health-watch] HEALTH_URL か STATE (KV) が未設定です')
+    return
+  }
+  const result = await probe(url, fetchImpl)
+  let prev = null
+  try { prev = await env.STATE.get(STATE_KEY, 'json') } catch { prev = null }
+  const { state, notice } = nextState(prev, result, now, Number(env.HEALTH_FAILS_TO_ALERT || 2))
+  // 変わったときだけ書く (KV の書き込みの回数を抑える)
+  if (JSON.stringify(state) !== JSON.stringify(prev ?? { fails: 0, downSince: null, alertedAt: null })) {
+    await env.STATE.put(STATE_KEY, JSON.stringify(state))
+  }
+  if (!result.ok) console.error('[health-watch] 落ちています', result.detail, `${state.fails} 回目`)
+  if (notice) {
+    const subject = notice.kind === 'up' ? '[復旧] G・VMS-Cloud が戻りました' : '[緊急] G・VMS-Cloud に外から届きません'
+    await notify(env, subject, `${notice.text}\n\n確かめ先: ${url}\n手順: docs/dr-runbook.md §7`)
+  }
+}
+
+async function notify(env, subject, text) {
   console.error('[db-backup-trigger] 知らせ:', text.split('\n')[0])
   const to = parseEmails(env.ALERT_EMAILS)
   if (!env.RESEND_API_KEY || to.length === 0) return
@@ -81,7 +108,7 @@ async function notify(env, text) {
       body: JSON.stringify({
         from: 'G・VMS-Cloud <admin@genesis-edge.com>',
         to,
-        subject: '[緊急] DB の毎時の控えが止まっています',
+        subject,
         text,
       }),
     })

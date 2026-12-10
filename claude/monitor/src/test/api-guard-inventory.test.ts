@@ -58,6 +58,8 @@ const RULES: [Guard, RegExp][] = [
 /**
  * 無認証で公開してよいルート。増やすときは理由をここに書くこと。
  *   /api/server-time     : 時刻のみ。キオスクの時刻ずれ検出に使う。秘密なし。
+ *   /api/health          : 外からの死活監視 (2026-12-11・Cloudflare の Worker が 5 分ごと)。
+ *                          返すのは ok と db の 2 つだけ。DB へは 1 行の読み取りだけで、理由も返さない。
  *   /api/auth/reset-link : パスワード再設定＝認証の入口そのもので閉じられない。
  *                          回数で縛る（メール 3回/時・IP 10回/時・rate_limit_hit）。
  *
@@ -71,6 +73,7 @@ const RULES: [Guard, RegExp][] = [
  */
 const PUBLIC_ALLOWLIST = new Set([
   '/api/server-time',
+  '/api/health',
   '/api/auth/reset-link',
   '/api/auth/login',
   '/api/auth/recovery/verify',
@@ -255,14 +258,18 @@ const EXPECTED: Record<string, Guard> = {
   '/api/edges/[id]/grid': 'edge-view',
   '/api/edges/[id]/image-upload-url': 'device-token',
   '/api/geocode': 'session-only',
+  '/api/health': 'PUBLIC',
   '/api/live-proxy/[cameraId]/[...path]': 'session-only',
   '/api/live-sign/[cameraId]': 'session-only',
   '/api/livekit/publish': 'session-only',
   '/api/livekit/token': 'session-only',
   '/api/metrics': 'session-only',
+  // 報告の PDF (2026-12-11・reports バケットを非公開にした)。利用者の権限で行を読めたときだけ署名 URL へ 302
+  '/api/reports/monthly/[id]/pdf': 'session-only',
   '/api/security/alarms/[eventId]/snapshot': 'session-only',
   '/api/security/patrol/[runId]/[cameraId]/snapshot': 'session-only',
   '/api/security/patrol/ingest': 'device-token',
+  '/api/security/reports/[id]/pdf': 'session-only',
   '/api/server-time': 'PUBLIC',
   '/api/sessions': 'session-only',
   '/api/vod-hls/[cameraId]/[...path]': 'session-only',
@@ -340,7 +347,11 @@ describe('API ルートの認可ガード棚卸し', () => {
     // 変える。service の接続は「本人 (getUser で確かめた id) の仮の印を外す」ことだけに使う。
     // 34 = /api/auth/terms (2026-11-06・G-9)。利用約款への同意。service の接続は「本人 (getUser で
     // 確かめた id) の同意の行を読む・足す」ことだけに使う (同意の記録は本人に書かせないため)。
+    // 36 = 報告の PDF の 2 本 (2026-12-11・/api/reports/monthly/[id]/pdf・/api/security/reports/[id]/pdf)。
+    // 以前は公開のバケットの URL をそのまま開いていた (ログインも要らなかった) のを、利用者の権限で
+    // monthly_reports・security_reports を読めたときだけ 60 秒の署名 URL へ 302 する形にした
+    // (/api/bcp/[id]/report と同型)。無認証をやめた＝強化で増やした分。
     const n = Object.values(actual).filter((g) => g === 'session-only').length
-    expect(n).toBeLessThanOrEqual(34)
+    expect(n).toBeLessThanOrEqual(36)
   })
 })

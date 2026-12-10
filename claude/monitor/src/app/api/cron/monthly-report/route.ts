@@ -55,8 +55,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       if (to.length) {
         const appBase = appBaseUrl()
         const html = `<p>${escapeHtml(t.name)} 様</p><p>${escapeHtml(ymLabel)}の利用状況レポートを確定しました。</p>`
-          + `<p><a href="${escapeHtml(`${appBase}/admin/reports/usage?month=${ym}`)}">管理画面で見る</a>`
-          + (fin.pdfUrl ? ` / <a href="${escapeHtml(fin.pdfUrl)}">PDF</a>` : '') + '</p>'
+          // PDF は管理画面から (バケットは非公開。メールに置き場の URL を書かない・2026-12-11)
+          + `<p><a href="${escapeHtml(`${appBase}/admin/reports/usage?month=${ym}`)}">管理画面で見る（PDF もここから）</a></p>`
         const r = await sendEmail(to, `【月次レポート】${t.name} ${ymLabel}`, html, undefined, SECURITY_FROM_ADDRESS)
         if (r.ok) mailed = to.length
       }

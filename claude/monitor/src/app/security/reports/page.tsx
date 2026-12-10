@@ -124,7 +124,8 @@ export default async function SecurityReportsPage() {
       dateLabel: fmtDay(r.period_from),
       generatedLabel: fmtJst(r.generated_at),
       runs: s.runs,
-      pdfUrl: r.pdf_url,
+      // PDF は権限を確かめてから署名付き URL で渡す (バケットは非公開・2026-12-11)
+      pdfUrl: r.pdf_url ? `/api/security/reports/${r.id}/pdf` : null,
       emails: (r.sent_to_emails ?? []).join(', '),
       count: s.total,
     }

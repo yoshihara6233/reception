@@ -41,7 +41,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const now = new Date()
   const { fromISO, toISO } = prevJstDay(now)
-  const supaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
   const supa = createSupabaseService()
 
   // Phase2: 店舗別オプション（巡回）ゲート。opt_patrol=true の店舗のみ日報生成/送信。
@@ -103,7 +102,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     }
     const key = `security/${report.id}.pdf`
     await supa.storage.from(BUCKET).upload(key, pdf, { contentType: 'application/pdf', cacheControl: '0', upsert: true })
-    const pdfUrl = `${supaUrl}/storage/v1/object/public/${BUCKET}/${key}`
+    // pdf_url には置き場のキーだけを入れる (バケットは非公開・lib/reports/report-storage.ts)
+    const pdfUrl = key
     await supa.from('security_reports').update({ pdf_url: pdfUrl }).eq('id', report.id)
     generated++
 

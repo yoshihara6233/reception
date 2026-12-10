@@ -11,13 +11,17 @@ SQL Editor 手貼りから **supabase CLI(`db push`)運用**へ移行するた�
 |------|----|------|------------|
 | **local (dev)** | ローカル Supabase スタック（`supabase start`・Docker/OrbStack） | アプリのローカル開発 | ❌ 触らない |
 | **CI** | エフェメラル Postgres（GitHub Actions service）| typecheck/build/unit/authz | ❌ 触らない（build は placeholder env） |
-| **prod** | Supabase `jmlviywilxzavjbmlpnf` | 本番 | ✅ デプロイ & migration のみ |
+| **prod** | Supabase `vywvpcjbicrtcyvzmrwh`（G・VMS-Cloud・東京。旧ムンバイの `jmlviywilxzavjbmlpnf` は使っていない） | 本番 | ✅ デプロイ & migration のみ |
 
 **現状の達成度**:
 - ✅ CI は本番から完全隔離済み（build=placeholder env、authz=ephemeral postgres）。
 - ⚠ local は今まで `.env.local` が placeholder で**アプリをローカル起動できなかった** → 本書で解消。
 - ⚠ migration は SQL Editor 手貼り（過去にラベル混入・列名上書き等の事故）→ `db push` 化で解消。
 
+> ⚠ **本番へ `db push` を使わない**（2026-11-01 確認）。手で入れた migration が履歴（schema_migrations）に
+> 無いため、`db push` は入れ済みの 14 本を流し直そうとする。新しい migration は 1 本ずつ
+> `supabase db query --linked -f <file>` で入れる。入れた後は §9 の突き合わせで本番とのずれが無いことを確かめる。
+>
 > 方針判断（2026-06-21）: フル staging クラウドプロジェクトは作らず、**ローカルDB(軽量・コストゼロ)** で
 > dev を隔離。migration は **CLI linked + `db push`**。
 
@@ -53,7 +57,7 @@ bun run db:push     # 【本番接続】未適用 migration を本番へ適用
 ```bash
 cd claude/monitor
 supabase login                                   # ブラウザでアクセストークン発行
-supabase link --project-ref jmlviywilxzavjbmlpnf # DB パスワードを聞かれる(本番のDB password)
+supabase link --project-ref vywvpcjbicrtcyvzmrwh # DB パスワードを聞かれる(本番のDB password)
 ```
 
 > リンク後、`SHOW server_version;` を本番 SQL Editor で実行し、`supabase/config.toml` の
@@ -146,3 +150,30 @@ bun run dev               # http://127.0.0.1:3200（3100 は Loki が使用す�
 - **`major_version` 不一致** → `db pull/push` が警告/失敗。本番の `SHOW server_version;` に合わせる。
 - **`db reset` がベース表で失敗** → baseline(§2-2) を取り込めていない。`db pull` をやり直す。
 - **本番 keys をローカルに混入** → `.env.local` には必ず `db:status` のローカル値のみ。本番は Vercel env。
+
+---
+
+## 9. 本番と migration のずれの突き合わせ（2026-12-11 追加）
+
+本番は migration を手で 1 本ずつ入れる運用で、履歴が当てにならない。そこで「migration を全部当てた手元の DB」と
+「本番」の**カタログそのもの**を比べる（読み取りだけ）。`rls-audit.md` の P2（pg_policies の実照合）の道具。
+
+```bash
+cd claude/monitor
+supabase start -x realtime,storage,imgproxy,inbucket,studio,vector,edge-runtime,functions,analytics,meta,auth,kong,rest
+supabase db reset --local --no-seed      # migration を当てる
+python3 scripts/policy-drift.py          # 本番は --linked。supabase/.temp/project-ref に本番の ref を置く
+supabase stop
+```
+
+比べるもの: RLS のポリシー（名前・PERMISSIVE/RESTRICTIVE・ロール・操作・USING・WITH CHECK）、public の表の RLS の有効・強制、
+SECURITY DEFINER の関数と search_path、バケットの公開・非公開。差が無ければ 0 で終わる。
+
+**いつ流すか**: 本番へ migration を入れた後と、月次の点検（`dr-runbook.md` §6.3）。
+
+**記録**:
+
+| 日付 | 結果 |
+|---|---|
+| 2026-12-11 | ポリシー 420・RLS 71 表・SECURITY DEFINER 52 本とも**ずれ 0**。公開のバケットは `reports` だけ（巡回と月次の報告の PDF・別途直す） |
+
