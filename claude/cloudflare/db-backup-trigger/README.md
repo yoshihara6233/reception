@@ -1,4 +1,15 @@
-# gvms-db-backup-trigger — DB の毎時の控えを起こす Worker
+# gvms-db-backup-trigger — 本番の運用の見張り（DB の毎時の控え・外からの死活監視）
+
+役目は 2 つ（名前は最初の役目のまま。変えると secret を入れ直すことになるため）。
+
+1. **DB の毎時の控えを起こす**（毎時 17 分 UTC・下の「なぜ要るか」）
+2. **外からの死活監視**（5 分ごと・2026-12-11 追加）: `https://gvms-cloud.com/api/health` を叩く。
+   アプリが動き DB に届けば 200 `{ok:true}`。**2 回続けて落ちたら（約 10 分）** `ALERT_EMAILS` へ
+   「外から届きません」、止まっている間は 6 時間ごとに念押し、戻ったら「戻りました」を送る。
+   1 回だけの瞬断（配備の切り替えなど）では送らない。状態は KV `STATE` の 1 件
+   （`wrangler deploy` で自動で作られる）。クラウドの中の見張り（edge-health など）は Vercel の上で
+   動くので、Vercel や DB が止まると気づけない。それを外から補う。
+
 
 本番 DB の毎時の控え（GitHub Actions「DB backup」・`.github/workflows/db-backup.yml`）を、
 Cloudflare の cron から**毎時 17 分（UTC）に起こし**、控えが止まっていればメールで知らせる。
@@ -54,6 +65,8 @@ npx wrangler secret put ALERT_EMAILS         # 知らせる先（カンマ区切
 ```
 
 ### 3. 動いたことを確かめる
+
+- 死活監視: Cloudflare → Workers → gvms-db-backup-trigger → Logs に 5 分ごとの実行が並ぶこと（生きている間は何も出さない。落ちると「落ちています」）
 
 - 次の 17 分（UTC）を過ぎたら、GitHub → Actions → DB backup に「workflow_dispatch」の実行が増えていること
 - Cloudflare → Workers → gvms-db-backup-trigger → Logs に「起動しました」と出ていること

@@ -58,6 +58,8 @@ const RULES: [Guard, RegExp][] = [
 /**
  * 無認証で公開してよいルート。増やすときは理由をここに書くこと。
  *   /api/server-time     : 時刻のみ。キオスクの時刻ずれ検出に使う。秘密なし。
+ *   /api/health          : 外からの死活監視 (2026-12-11・Cloudflare の Worker が 5 分ごと)。
+ *                          返すのは ok と db の 2 つだけ。DB へは 1 行の読み取りだけで、理由も返さない。
  *   /api/auth/reset-link : パスワード再設定＝認証の入口そのもので閉じられない。
  *                          回数で縛る（メール 3回/時・IP 10回/時・rate_limit_hit）。
  *
@@ -71,6 +73,7 @@ const RULES: [Guard, RegExp][] = [
  */
 const PUBLIC_ALLOWLIST = new Set([
   '/api/server-time',
+  '/api/health',
   '/api/auth/reset-link',
   '/api/auth/login',
   '/api/auth/recovery/verify',
@@ -253,6 +256,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/edges/[id]/grid': 'edge-view',
   '/api/edges/[id]/image-upload-url': 'device-token',
   '/api/geocode': 'session-only',
+  '/api/health': 'PUBLIC',
   '/api/live-proxy/[cameraId]/[...path]': 'session-only',
   '/api/live-sign/[cameraId]': 'session-only',
   '/api/livekit/publish': 'session-only',
