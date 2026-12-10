@@ -17,6 +17,16 @@ export const TENANT_STATUS_LABELS: Record<string, string> = {
   suspended: '停止',
 }
 
+/**
+ * DB の値 (trial を含む) を画面の 2 つ (active・suspended) に寄せる。
+ * ⚠ 'use client' のファイル (tenant-form.tsx) に置かない。サーバの画面 ([id]/page.tsx) から呼ぶので、
+ * クライアントの部品のファイルに置くと「Attempted to call ... from the server」で画面ごと 500 になる
+ * (2026-12-11 に実際に起きた)。
+ */
+export function toFormStatus(s: string | null | undefined): 'active' | 'suspended' {
+  return s === 'suspended' ? 'suspended' : 'active'
+}
+
 export function tenantStatusLabel(s: string): string {
   return TENANT_STATUS_LABELS[s] ?? s
 }
