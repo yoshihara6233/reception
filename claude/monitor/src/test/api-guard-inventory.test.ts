@@ -258,9 +258,12 @@ const EXPECTED: Record<string, Guard> = {
   '/api/livekit/publish': 'session-only',
   '/api/livekit/token': 'session-only',
   '/api/metrics': 'session-only',
+  // 報告の PDF (2026-12-11・reports バケットを非公開にした)。利用者の権限で行を読めたときだけ署名 URL へ 302
+  '/api/reports/monthly/[id]/pdf': 'session-only',
   '/api/security/alarms/[eventId]/snapshot': 'session-only',
   '/api/security/patrol/[runId]/[cameraId]/snapshot': 'session-only',
   '/api/security/patrol/ingest': 'device-token',
+  '/api/security/reports/[id]/pdf': 'session-only',
   '/api/server-time': 'PUBLIC',
   '/api/sessions': 'session-only',
   '/api/vod-hls/[cameraId]/[...path]': 'session-only',
@@ -338,7 +341,11 @@ describe('API ルートの認可ガード棚卸し', () => {
     // 変える。service の接続は「本人 (getUser で確かめた id) の仮の印を外す」ことだけに使う。
     // 34 = /api/auth/terms (2026-11-06・G-9)。利用約款への同意。service の接続は「本人 (getUser で
     // 確かめた id) の同意の行を読む・足す」ことだけに使う (同意の記録は本人に書かせないため)。
+    // 36 = 報告の PDF の 2 本 (2026-12-11・/api/reports/monthly/[id]/pdf・/api/security/reports/[id]/pdf)。
+    // 以前は公開のバケットの URL をそのまま開いていた (ログインも要らなかった) のを、利用者の権限で
+    // monthly_reports・security_reports を読めたときだけ 60 秒の署名 URL へ 302 する形にした
+    // (/api/bcp/[id]/report と同型)。無認証をやめた＝強化で増やした分。
     const n = Object.values(actual).filter((g) => g === 'session-only').length
-    expect(n).toBeLessThanOrEqual(34)
+    expect(n).toBeLessThanOrEqual(36)
   })
 })

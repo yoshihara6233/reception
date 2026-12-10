@@ -84,8 +84,8 @@ export async function finalizeMonthlyReport(
   const key = `monthly/${tenantId}/${ym}.pdf`
   const { error: upErr } = await svc.storage.from(BUCKET).upload(key, pdf, { contentType: 'application/pdf', cacheControl: '0', upsert: true })
   if (upErr) return { ok: false, error: `pdf upload: ${upErr.message}`, ym }
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
-  const pdfUrl = `${base}/storage/v1/object/public/${BUCKET}/${key}`
+  // pdf_url には置き場のキーだけを入れる (バケットは非公開・lib/reports/report-storage.ts)
+  const pdfUrl = key
 
   const { error: insErr } = await svc.from('monthly_reports').upsert({
     tenant_id: tenantId, ym, totals, stores, contract: { ...contract, reg },

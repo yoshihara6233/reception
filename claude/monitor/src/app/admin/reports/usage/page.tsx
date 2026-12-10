@@ -320,8 +320,10 @@ export default async function UsageReportPage({
                   {finalized.map((f) => (
                     <li key={f.id} className="flex items-center justify-between py-1.5">
                       <span className="tabular-nums">{f.ym} <span className="ml-2 text-[11px] text-slate-400">確定 {new Date(f.generated_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'short' })}</span></span>
-                      {f.pdf_url
-                        ? <a href={f.pdf_url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">PDF ↓</a>
+                      {/* PDF は権限を確かめてから署名付き URL で渡す (バケットは非公開・2026-12-11)。
+                          受け口は全体管理者とテナント管理者だけに渡すので、リンクもその 2 つにだけ出す */}
+                      {f.pdf_url && canFinalize
+                        ? <a href={`/api/reports/monthly/${f.id}/pdf`} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">PDF ↓</a>
                         : <span className="text-slate-300">PDFなし</span>}
                     </li>
                   ))}

@@ -1,0 +1,12 @@
+-- 報告の PDF のバケット reports を非公開にする (2026-12-11)。
+--
+-- 巡回の報告と月次の利用状況の報告の PDF が、公開のバケットに置かれていた。DB の pdf_url に
+-- 公開の URL を入れ、画面とメールからそのまま開いていたため、URL を知っていればログインなしで
+-- 誰でも開けた (自主診断 C-16 の本番の確認で発見)。
+--
+-- 画面は /api/reports/monthly/[id]/pdf と /api/security/reports/[id]/pdf (権限を確かめて
+-- 60 秒の署名付き URL へ転送) に替えた。**このアプリの配備の後に**本番へ入れること
+-- (先に入れると、古い画面の PDF のリンクが開けなくなる)。
+--
+-- 戻すとき: update storage.buckets set public = true where id = 'reports';
+update storage.buckets set public = false where id = 'reports';
