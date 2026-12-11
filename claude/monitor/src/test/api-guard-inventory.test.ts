@@ -126,6 +126,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/admin/licenses': 'super-admin',
   '/api/admin/licenses/[id]': 'super-admin',
   '/api/admin/licenses/history': 'super-admin',
+  '/api/admin/licenses/issue': 'super-admin',
   '/api/admin/geocode': 'admin',
   // 要望ボード（要望の収集 第 1 段・D-2-21）。全テナント横断なので運営だけ。
   '/api/admin/feedback': 'super-admin',

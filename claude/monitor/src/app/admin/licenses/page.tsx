@@ -131,7 +131,7 @@ export default async function LicensesPage() {
   // 発行の履歴（運営だけ・パートナーと請求番号を含む）。操作中テナントがあればそのテナントだけ
   if (isSuper) {
     let hq = svc.from('license_issues')
-      .select('id, license_row_id, kind, prev_key_id, reason, license_key_id, org_name, site_name, edition, max_cameras, max_nodes, options, expires_at, partner, tier, plan, contract_start, billing_ref, approved_by, signature_checked, created_at')
+      .select('id, license_row_id, kind, prev_key_id, reason, license_key_id, org_name, site_name, edition, max_cameras, max_nodes, options, expires_at, partner, tier, plan, contract_start, billing_ref, approved_by, signature_checked, signed_in_cloud, created_at')
       .order('created_at', { ascending: false }).limit(200)
     if (ctx.tenantId) hq = hq.eq('tenant_id', ctx.tenantId)
     const { data } = await hq
@@ -144,7 +144,8 @@ export default async function LicensesPage() {
         crumb={[{ href: '/admin', label: t.breadcrumb.admin }, { href: '/admin/fleet', label: '拠点の G・VMS' }, { href: '/admin/licenses', label: 'ライセンス' }]} />
       <GvmsTabs current="/admin/licenses" />
       <div className="p-5">
-        <LicensesClient edges={edges} rows={rows} history={history} canIssue={canIssue} isSuper={isSuper} />
+        <LicensesClient edges={edges} rows={rows} history={history} canIssue={canIssue} isSuper={isSuper}
+          canSign={isSuper && !!process.env.NVMS_LICENSE_SIGNING_KEY} />
       </div>
     </AdminShell>
   )

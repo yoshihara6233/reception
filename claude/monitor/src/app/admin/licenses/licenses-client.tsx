@@ -3,8 +3,8 @@
 import { askConfirm } from '@/components/ConfirmDialog'
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Trash2, ShieldCheck, Download } from 'lucide-react'
-import { ISSUE_ERROR_TEXT, KIND_LABEL, KIND_NEEDS_PREV, KIND_NEEDS_REASON, LICENSE_KINDS, jstDate, type LicenseKind } from '@/lib/admin/license-rules'
+import { Trash2, ShieldCheck, Download, Copy, KeyRound } from 'lucide-react'
+import { ISSUE_ERROR_TEXT, KIND_LABEL, KIND_NEEDS_PREV, KIND_NEEDS_REASON, LICENSE_KINDS, expiresEndOfDay, jstDate, planExpires, type LicenseKind } from '@/lib/admin/license-rules'
 
 /** 拠点が死活報告で伝える、いま効いているライセンス（health.license・LICENSE_SPEC 付録 A.9） */
 export interface SiteLicense {
@@ -23,7 +23,7 @@ export interface HistRow {
   license_key_id: string | null; org_name: string | null; site_name: string | null; edition: string | null
   max_cameras: number | null; max_nodes: number | null; options: string[] | null; expires_at: string | null
   partner: string | null; tier: string | null; plan: string | null; contract_start: string | null
-  billing_ref: string | null; approved_by: string | null; signature_checked: boolean; created_at: string
+  billing_ref: string | null; approved_by: string | null; signature_checked: boolean; signed_in_cloud: boolean; created_at: string
 }
 
 const NO_EDGE = '__none__'
@@ -106,13 +106,25 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleString('ja-JP', { timeZon
 
 const inputCls = 'w-full rounded border border-slate-300 px-2 py-1 text-xs'
 
-export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { edges: EdgeOpt[]; rows: LicRow[]; history: HistRow[]; canIssue: boolean; isSuper: boolean }) {
+export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSign }: { edges: EdgeOpt[]; rows: LicRow[]; history: HistRow[]; canIssue: boolean; isSuper: boolean; canSign: boolean }) {
   const router = useRouter()
   const [target, setTarget] = useState('')
   const [replaceId, setReplaceId] = useState('')
   const [site, setSite] = useState('')
   const [kind, setKind] = useState<LicenseKind>('new')
   const [blob, setBlob] = useState('')
+  // 画面で発行（署名）するか、発行済みのキーを貼るか（2026-12-12 発注者の決定で画面での発行を足した）
+  const [mode, setMode] = useState<'issue' | 'paste'>(canSign ? 'issue' : 'paste')
+  const [org, setOrg] = useState('')
+  const [edition, setEdition] = useState<'standard' | 'enterprise' | 'evaluation'>('standard')
+  const [maxCameras, setMaxCameras] = useState('16')
+  const [maxNodes, setMaxNodes] = useState('1')
+  const [ai, setAi] = useState(false)
+  const [macs, setMacs] = useState('')
+  const [expMode, setExpMode] = useState<'plan' | 'date' | 'none'>('plan')
+  const [expDate, setExpDate] = useState('')
+  const [keyNote, setKeyNote] = useState('')
+  const [issuedKey, setIssuedKey] = useState<string | null>(null)
   const [partner, setPartner] = useState('')
   const [tier, setTier] = useState('bronze')
   const [plan, setPlan] = useState('1y')
@@ -135,13 +147,66 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
   const current = sel ? activeByEdge.get(sel.id) : noEdge && replaceId ? rows.find((r) => r.id === replaceId) : undefined
   // 台帳に無い拠点: MAC を申告していて、台帳に有効な行が無い拠点（拠点で手で入れたキーで動いていることもある）
   const waiting = edges.filter((e) => e.mac && !activeByEdge.has(e.id))
-  const isEval = preview?.edition === 'evaluation'
-  const paid = !!preview && !isEval && kind !== 'revoke'
+  const issuing = mode === 'issue'
+  const isEval = issuing ? edition === 'evaluation' : preview?.edition === 'evaluation'
+  const paid = (issuing || !!preview) && !isEval && kind !== 'revoke'
+  // 画面で発行するときの期限の見込み（サーバも同じ計算をする）
+  const expPreview = !issuing ? null
+    : kind === 'revoke' ? '発行の時点で切れます（取り消し）'
+    : expMode === 'none' ? '無期限'
+    : expMode === 'date' ? (expDate ? jstDate(expiresEndOfDay(expDate).toISOString()) : '日付を入れてください')
+    : plan ? (planExpires(start || nextMonthFirst(), plan) ? jstDate(planExpires(start || nextMonthFirst(), plan)!.toISOString()) : '—')
+    : edition === 'evaluation' ? '発行から 30 日' : '支払いを選ぶか、日付を指定してください'
 
   function pickTarget(v: string) {
-    setTarget(v); setReplaceId('')
-    const has = v !== NO_EDGE && activeByEdge.has(v)
-    setKind(has ? 'renew' : 'new')
+    setTarget(v); setReplaceId(''); setIssuedKey(null)
+    const cur = v !== NO_EDGE ? activeByEdge.get(v) : undefined
+    setKind(cur ? 'renew' : 'new')
+    // 画面で発行するときは、いまのライセンス（無ければ拠点の申告）から項目を埋める
+    const e = edges.find((x) => x.id === v)
+    setOrg(cur?.org ?? '')
+    setMaxCameras(String(cur?.maxCameras ?? Math.max(16, e?.cameras ?? 0)))
+    setMaxNodes(String(cur?.maxNodes ?? 1))
+    setAi(cur?.options.includes('ai') ?? false)
+    setMacs(cur?.boundMac ? cur.boundMac.split(',').join('\n') : (e?.mac ?? ''))
+    if (cur?.edition === 'standard' || cur?.edition === 'enterprise' || cur?.edition === 'evaluation') setEdition(cur.edition)
+  }
+
+  function pickEdition(v: 'standard' | 'enterprise' | 'evaluation') {
+    setEdition(v)
+    if (!current) setKind(v === 'evaluation' ? 'eval' : 'new')
+    if (v === 'evaluation') { setPlan(''); setExpMode('plan') }
+  }
+
+  async function issue() {
+    if (!target) return
+    const summary = `${org || '（発行先なし）'}・${EDITION_LABEL[edition]}${ai ? '・AI' : ''}・カメラ ${limit(Number(maxCameras))}・サーバ ${limit(Number(maxNodes))}・期限 ${expPreview}`
+    if (!(await askConfirm(`この内容でライセンスキーに署名して発行しますか？\n\n${summary}\n\n発行すると取り消せません（止めるには期限を切ったキーで差し替えます）。${!noEdge ? '\n拠点には 10 分以内に届きます。' : ''}`, { confirmLabel: '署名して発行' }))) return
+    setBusy(true); setMsg(null); setErr(null); setWarns([]); setIssuedKey(null)
+    try {
+      const res = await fetch('/api/admin/licenses/issue', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          edge_id: noEdge ? null : target,
+          replace_id: noEdge && replaceId ? replaceId : null,
+          site_name: site, kind, org, edition,
+          max_cameras: Number(maxCameras) || 0, max_nodes: Number(maxNodes) || 0,
+          options: ai ? ['ai'] : [], macs: macs.split(/[\s,]+/).filter(Boolean),
+          expires: expMode === 'date' && expDate ? expDate : null, no_expiry: expMode === 'none',
+          key_note: keyNote,
+          reason, partner, tier: tier || null, plan: plan || null,
+          contract_start: plan ? start || null : null,
+          billing_ref: billing, approved_by: approvedBy, received_at: received || null, notes,
+        }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(ISSUE_ERROR_TEXT[j.error as string] ?? (j.error ?? `発行できませんでした: ${res.status}`))
+      setIssuedKey(typeof j.license_key === 'string' ? j.license_key : null)
+      setMsg(noEdge ? `発行しました（${j.license_key_id}・拠点の無い行は配送しません。下のキーを現場へ送ってください）` : `発行しました（${j.license_key_id}・版 ${j.version}・10 分以内に拠点が取りに来ます）`)
+      setWarns(Array.isArray(j.warnings) ? j.warnings : [])
+      setNotes(''); setReason(''); setBilling(''); setKeyNote('')
+      router.refresh()
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
 
   async function submit() {
@@ -211,11 +276,26 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
 
       {/* 登録・差し替え */}
       <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
-        <h2 className="mb-1 font-bold text-slate-900">ライセンスの登録・差し替え</h2>
+        <div className="mb-1 flex items-center gap-3">
+          <h2 className="font-bold text-slate-900">ライセンスの発行・登録</h2>
+          {isSuper && (
+            <div className="ml-auto inline-flex rounded border border-slate-300 text-[11px]">
+              <button onClick={() => setMode('issue')} disabled={!canSign} className={`px-2 py-0.5 ${issuing ? 'bg-slate-100 font-bold text-slate-900' : 'text-slate-600'} disabled:opacity-50`}>画面で発行</button>
+              <button onClick={() => setMode('paste')} className={`border-l border-slate-300 px-2 py-0.5 ${!issuing ? 'bg-slate-100 font-bold text-slate-900' : 'text-slate-600'}`}>発行済みのキーを貼る</button>
+            </div>
+          )}
+        </div>
         <p className="mb-3 text-xs text-slate-500">
-          当社の発行ツール（nvms-license）で<b>署名したキー</b>を貼ってください。組織・台数・期限・MAC・オプションは<b>キーから読み取ります</b>。
+          {issuing
+            ? <>項目を入れて<b>署名して発行</b>すると、キーを作って台帳に登録します。拠点のある現場には自動で届きます。</>
+            : <>当社の発行ツール（nvms-license）で<b>署名したキー</b>を貼ってください。組織・台数・期限・MAC・オプションは<b>キーから読み取ります</b>。</>}
           正当性は拠点の G・VMS が埋め込みの公開鍵で確かめます。
         </p>
+        {isSuper && !canSign && (
+          <p className="mb-3 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+            クラウドに署名の鍵が設定されていないため、画面では発行できません。当社の発行ツールで作ったキーを貼ってください。
+          </p>
+        )}
         <ul className="mb-3 list-disc space-y-0.5 pl-5 text-[11px] text-slate-500">
           <li>延長・増設・機器の変更・<b>取り消し</b>は、どれも<b>新しい発行日</b>で署名したキーの差し替えで行います（取り消し＝期限を切ったキー）。</li>
           <li>拠点は、いま効いているものより<b>古い発行日</b>のキーを受け付けません。台帳も断ります。</li>
@@ -264,6 +344,35 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
             </select></label>
         </div>
 
+        {issuing && (
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4">
+            <label className="block text-xs md:col-span-2"><span className="mb-1 block font-medium text-slate-600">発行先（お客様の組織名）*</span>
+              <input value={org} onChange={(e) => setOrg(e.target.value)} disabled={!canIssue} className={inputCls} placeholder="例: ○○株式会社" /></label>
+            <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">エディション</span>
+              <select value={edition} onChange={(e) => pickEdition(e.target.value as 'standard' | 'enterprise' | 'evaluation')} disabled={!canIssue} className={inputCls}>
+                <option value="standard">スタンダード</option><option value="enterprise">エンタープライズ</option><option value="evaluation">評価</option>
+              </select></label>
+            <label className="flex items-end gap-1.5 pb-1 text-xs text-slate-700">
+              <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} disabled={!canIssue} /> AI のオプション</label>
+            <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">カメラ台数（0 = 無制限）</span>
+              <input type="number" min={0} max={100000} value={maxCameras} onChange={(e) => setMaxCameras(e.target.value)} disabled={!canIssue} className={inputCls + ' font-mono'} /></label>
+            <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">録画サーバ台数（0 = 無制限）</span>
+              <input type="number" min={0} max={10000} value={maxNodes} onChange={(e) => setMaxNodes(e.target.value)} disabled={!canIssue} className={inputCls + ' font-mono'} /></label>
+            <label className="block text-xs md:col-span-2"><span className="mb-1 block font-medium text-slate-600">MAC（クラスタは全部の録画サーバ・改行かカンマで区切る・空なら縛らない）</span>
+              <textarea value={macs} onChange={(e) => setMacs(e.target.value)} disabled={!canIssue} rows={2} className={inputCls + ' font-mono'} placeholder="78:55:36:02:3f:10" /></label>
+            <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">有効期限</span>
+              <select value={expMode} onChange={(e) => setExpMode(e.target.value as 'plan' | 'date' | 'none')} disabled={!canIssue || kind === 'revoke'} className={inputCls}>
+                <option value="plan">支払いの期間から（評価は 30 日）</option><option value="date">日付を指定</option><option value="none">無期限</option>
+              </select></label>
+            <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">期限の日付</span>
+              <input type="date" value={expDate} onChange={(e) => setExpDate(e.target.value)} disabled={!canIssue || expMode !== 'date' || kind === 'revoke'} className={inputCls + ' font-mono'} /></label>
+            <div className="text-xs md:col-span-2"><span className="mb-1 block font-medium text-slate-600">期限の見込み</span>
+              <p className="py-1 font-mono">{expPreview}</p></div>
+            <label className="block text-xs md:col-span-4"><span className="mb-1 block font-medium text-slate-600">キーの備考（任意・キーに入り、拠点の画面にも出ます）</span>
+              <input value={keyNote} onChange={(e) => setKeyNote(e.target.value)} disabled={!canIssue} maxLength={500} className={inputCls} /></label>
+          </div>
+        )}
+        {!issuing && (<>
         <label className="mt-3 block text-xs">
           <span className="mb-1 block font-medium text-slate-600">ライセンスキー（署名済みの 1 行をそのまま）</span>
           <textarea value={blob} onChange={(e) => setBlob(e.target.value)} disabled={!canIssue} rows={3}
@@ -281,6 +390,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
             <div className="col-span-2"><dt className="text-slate-500">MAC</dt><dd className="font-mono">{preview.macs.length ? preview.macs.join(', ') : '縛りなし'}</dd></div>
           </dl>
         )}
+        </>)}
 
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4">
           <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">パートナー</span>
@@ -306,15 +416,37 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
           <label className="block text-xs md:col-span-4"><span className="mb-1 block font-medium text-slate-600">メモ（任意）</span>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} disabled={!canIssue} className={inputCls} /></label>
         </div>
-        <p className="mt-2 text-[11px] text-slate-500">キーの期限は署名のときに決まります（既定は開始日から支払いの期間の終わりまで）。ここで入れる支払い・開始日は履歴の記録です。</p>
+        <p className="mt-2 text-[11px] text-slate-500">
+          {issuing
+            ? 'キーの期限は、既定では契約の開始日から支払いの期間の終わりまでです（評価は 30 日）。本契約のキーは発注者の承認を取ってから発行してください。'
+            : 'キーの期限は署名のときに決まります（既定は開始日から支払いの期間の終わりまで）。ここで入れる支払い・開始日は履歴の記録です。'}
+        </p>
         <div className="mt-3 flex items-center justify-end gap-3">
           {err && <span className="mr-auto text-xs text-red-700">{err}</span>}
           {msg && !err && <span className="mr-auto text-xs text-emerald-700">{msg}</span>}
-          <button onClick={submit} disabled={busy || !canIssue || !target || !preview}
-                  className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
-            <ShieldCheck size={14} strokeWidth={1.5} aria-hidden /> {busy ? '登録中…' : '登録 / 差し替え'}
-          </button>
+          {issuing ? (
+            <button onClick={issue} disabled={busy || !canIssue || !canSign || !target || !org.trim()}
+                    className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+              <KeyRound size={14} strokeWidth={1.5} aria-hidden /> {busy ? '発行中…' : '署名して発行'}
+            </button>
+          ) : (
+            <button onClick={submit} disabled={busy || !canIssue || !target || !preview}
+                    className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+              <ShieldCheck size={14} strokeWidth={1.5} aria-hidden /> {busy ? '登録中…' : '登録 / 差し替え'}
+            </button>
+          )}
         </div>
+        {issuedKey && (
+          <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-3 text-[11px]">
+            <div className="mb-1 flex items-center gap-2">
+              <span className="font-medium text-slate-700">発行したキー（閉域の現場へはこれを送ります。拠点ごとの秘密なので扱いに注意）</span>
+              <button onClick={() => { void navigator.clipboard.writeText(issuedKey) }} className="ml-auto inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-50">
+                <Copy size={12} strokeWidth={1.5} aria-hidden /> コピー
+              </button>
+            </div>
+            <textarea readOnly value={issuedKey} rows={3} className="w-full rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[10px]" />
+          </div>
+        )}
         {warns.length > 0 && (
           <ul className="mt-2 list-disc space-y-0.5 rounded border border-amber-200 bg-amber-50 py-2 pl-7 pr-3 text-[11px] text-amber-800">
             {warns.map((w) => <li key={w}>{WARN_TEXT[w] ?? w}</li>)}
@@ -415,7 +547,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
                       <td className="px-4 py-2 font-mono">{h.expires_at ? jstDate(h.expires_at) : '—'}</td>
                       <td className="px-4 py-2 whitespace-nowrap">{h.plan === '1y' ? '1 年' : h.plan === '60m' ? '60 か月' : '—'}{h.contract_start && <div className="font-mono text-[10px] text-slate-400">{h.contract_start} から</div>}</td>
                       <td className="px-4 py-2 font-mono">{h.billing_ref ?? '—'}</td>
-                      <td className="px-4 py-2">{h.reason ?? ''}{h.approved_by && <div className="text-slate-400">承認 {h.approved_by}</div>}{!h.signature_checked && h.kind !== 'ledger_revoke' && <div className="text-[10px] text-amber-700">署名は未確認</div>}</td>
+                      <td className="px-4 py-2">{h.reason ?? ''}{h.approved_by && <div className="text-slate-400">承認 {h.approved_by}</div>}{!h.signature_checked && h.kind !== 'ledger_revoke' && <div className="text-[10px] text-amber-700">署名は未確認</div>}{h.signed_in_cloud && <div className="text-[10px] text-slate-400">画面で発行</div>}</td>
                     </tr>
                   ))}
                 </tbody>

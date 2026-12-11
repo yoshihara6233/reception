@@ -22,6 +22,26 @@ export function jstDate(iso: string): string {
   return d.toISOString().slice(0, 10)
 }
 
+// ── 期限の計算（G・VMS の nvms-license と同じ・画面とサーバの両方で使う） ──
+const JST_MS = 9 * 3600 * 1000
+
+/** 日付 YYYY-MM-DD の日本時間の日の終わり（23:59:59）。nvms-license の expiresEndOfDay と同じ。 */
+export function expiresEndOfDay(date: string): Date {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + 1) - JST_MS - 1000)
+}
+
+const PLAN_MONTHS: Record<string, number> = { '1y': 12, '60m': 60 }
+
+/** 支払いの期間の終わり（開始日 + 期間 − 1 日 の日本時間の日の終わり）。nvms-license の planExpires と同じ。 */
+export function planExpires(start: string, plan: string): Date | null {
+  const m = PLAN_MONTHS[plan]
+  if (!m) return null
+  const [y, mo, d] = start.split('-').map(Number)
+  const last = new Date(Date.UTC(y, mo - 1 + m, d - 1))
+  return expiresEndOfDay(last.toISOString().slice(0, 10))
+}
+
 /** 発行の種別（G・VMS の nvms-license issue -kind と同じ名前）。 */
 export const LICENSE_KINDS = ['new', 'renew', 'expand', 'machine', 'revoke', 'eval', 'convert'] as const
 export type LicenseKind = (typeof LICENSE_KINDS)[number]
@@ -95,4 +115,13 @@ export const ISSUE_ERROR_TEXT: Record<string, string> = {
   tenant_required: '操作中テナントを選んでください',
   edge_not_found: '拠点が見つかりません',
   replace_not_found: '置き換える元のライセンスが見つかりません',
+  // 画面での発行（/api/admin/licenses/issue）
+  signing_not_configured: 'クラウドに署名の鍵が設定されていないため、画面では発行できません（当社の発行ツールで作って貼ってください）',
+  signing_key_mismatch: 'クラウドの署名の鍵が、拠点に埋め込んだ公開鍵と対になっていません。発行を止めました',
+  bad_mac: 'MAC アドレスの形が違います（例 78:55:36:02:3f:10）',
+  expires_required: '有効期限を決めてください（支払いを選ぶか、期限の日付を入れるか、無期限にする）',
+  expires_in_past: '有効期限が過去になっています',
+  id_conflict: '同じ秒に別の発行がありました。もう一度押してください',
+  sign_failed: '署名したキーを読み直せませんでした（発行していません）',
+  active_license_exists: 'この拠点には有効なライセンスが既にあります',
 }

@@ -14,7 +14,7 @@ import { KIND_LABEL, jstDate } from '@/lib/admin/license-rules'
 
 export const dynamic = 'force-dynamic'
 
-const HISTORY_COLS = 'id, license_row_id, tenant_id, edge_id, kind, prev_key_id, reason, license_key_id, org_name, edition, max_cameras, max_nodes, options, macs, issued_at, expires_at, fingerprint, license_version, site_name, partner, tier, plan, contract_start, billing_ref, received_at, approved_by, notes, signature_checked, created_at'
+const HISTORY_COLS = 'id, license_row_id, tenant_id, edge_id, kind, prev_key_id, reason, license_key_id, org_name, edition, max_cameras, max_nodes, options, macs, issued_at, expires_at, fingerprint, license_version, site_name, partner, tier, plan, contract_start, billing_ref, received_at, approved_by, notes, signature_checked, signed_in_cloud, created_at'
 
 const csvCell = (v: unknown): string => {
   const s = v == null ? '' : Array.isArray(v) ? v.join(' ') : String(v)
@@ -42,14 +42,14 @@ export async function GET(req: NextRequest) {
 
   const head = ['記録日時', '種別', '発行番号', '前の発行番号', '理由', 'パートナー', '区分', 'お客様', '現場', 'エディション',
     'カメラ台数', '録画サーバ台数', 'オプション', 'MAC', '発行日時', '有効期限', '支払い', '開始日', '請求番号', '受付', '承認',
-    '配送の版', 'キーの指紋', '署名の確認', '備考']
+    '配送の版', 'キーの指紋', '署名の確認', '署名した場所', '備考']
   const lines = [head.map(csvCell).join(',')]
   for (const r of rows) {
     lines.push([
       r.created_at, KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind, r.license_key_id, r.prev_key_id, r.reason,
       r.partner, r.tier, r.org_name, r.site_name, r.edition, r.max_cameras, r.max_nodes, r.options, r.macs,
       r.issued_at, r.expires_at ? jstDate(r.expires_at as string) : '', r.plan, r.contract_start, r.billing_ref,
-      r.received_at, r.approved_by, r.license_version, r.fingerprint, r.signature_checked ? '済み' : '未', r.notes,
+      r.received_at, r.approved_by, r.license_version, r.fingerprint, r.signature_checked ? '済み' : '未', r.signed_in_cloud ? 'クラウド' : '発行ツール', r.notes,
     ].map(csvCell).join(','))
   }
   const day = jstDate(new Date().toISOString())
