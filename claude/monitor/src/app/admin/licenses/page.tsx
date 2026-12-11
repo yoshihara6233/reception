@@ -7,12 +7,15 @@ import { requireAdmin } from '@/lib/admin/guard'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { resolveAdminContext } from '@/lib/tenant/acting'
 import { getT } from '@/lib/i18n/server'
-import { LicensesClient, type LicRow, type EdgeOpt } from './licenses-client'
+import { LicensesClient, type LicRow, type EdgeOpt, type HistRow } from './licenses-client'
 
 /**
  * ライセンスのクラウド管理（LICENSE_SPEC.md・第1弾 A4）。
  * 発行・差し替え・失効は運営（super_admin）だけ（2026-11-16 発注者の決定・ライセンスは当社が発行する）。
  * テナント管理者・拠点管理者は自分の範囲の一覧を見るだけ。super_admin は横断。スコープは操作中テナント＋ RLS で担保（/admin/provisioning と同型）。
+ * 2026-12-12（G・VMS の E-4-10）: 見出しはキーから読み取った値・拠点の無い行（閉域・評価）・
+ * ライセンス待ち（MAC を申告していて有効なライセンスが無い拠点）・発行の履歴（運営だけ）を足した。
+ * パートナー・請求番号は履歴にだけあり、テナント管理者（パートナー）には出さない。
  */
 export const dynamic = 'force-dynamic'
 
@@ -35,8 +38,11 @@ export default async function LicensesPage() {
 
   const edges: EdgeOpt[] = []
   const rows: LicRow[] = []
+  const history: HistRow[] = []
+  const svc = createSupabaseService()
+  const LIC_COLS = 'id, edge_id, store_id, org_name, max_cameras, max_nodes, edition, options, license_key_id, site_name, expires_at, bound_mac, issued_at, license_version, status, updated_at'
+  const camByEdge = new Map<string, number>()
   if (allowedIds.length > 0) {
-    const svc = createSupabaseService()
     // nvms アップリンクのエッジ（発行対象）。MAC・現在カメラ台数も出す。
     const { data: ed } = await svc
       .from('edge_devices')
@@ -49,7 +55,6 @@ export default async function LicensesPage() {
 
     // エッジごとの現在カメラ台数（nvms レコーダの recorder_cameras 数）。G・VMS で削除したカメラ
     // (removed_at あり) は数えない — 証跡の参照のため行は残っているが、ライセンスの台数ではない。
-    const camByEdge = new Map<string, number>()
     if (edgeIds.length > 0) {
       const { data: recs } = await svc.from('recorders').select('id, edge_id').eq('vendor', 'nvms').in('edge_id', edgeIds)
       const recEdge = new Map((recs ?? []).map((r) => [r.id as string, r.edge_id as string]))
@@ -66,28 +71,49 @@ export default async function LicensesPage() {
       edges.push({ id: e.id as string, name: (e.name as string) ?? '(無名)', store: storeName.get(e.store_id as string) ?? '—',
         mac: (e.reported_mac as string | null) ?? null, cameras: camByEdge.get(e.id as string) ?? 0 })
     }
+  }
 
-    const { data: lic } = await svc
-      .from('licenses')
-      .select('id, edge_id, store_id, org_name, max_cameras, expires_at, bound_mac, license_version, status, updated_at')
-      .in('store_id', allowedIds)
-      .order('created_at', { ascending: false })
-      .limit(500)
-    const edgeName = new Map(edges.map((e) => [e.id, e.name]))
-    for (const l of lic ?? []) {
-      rows.push({
-        id: l.id as string, edgeId: l.edge_id as string,
-        edge: edgeName.get(l.edge_id as string) ?? '(不明)',
-        store: storeName.get(l.store_id as string) ?? '—',
-        org: (l.org_name as string | null) ?? null,
-        maxCameras: (l.max_cameras as number | null) ?? null,
-        cameras: camByEdge.get(l.edge_id as string) ?? 0,
-        expiresAt: (l.expires_at as string | null) ?? null,
-        boundMac: (l.bound_mac as string | null) ?? null,
-        version: l.license_version as number,
-        status: l.status as 'active' | 'revoked',
-      })
-    }
+  // 台帳: 見える店舗の行 ＋ 操作中テナントの拠点の無い行（閉域・評価）
+  const licRows: Record<string, unknown>[] = []
+  if (allowedIds.length > 0) {
+    const { data } = await svc.from('licenses').select(LIC_COLS).in('store_id', allowedIds).order('created_at', { ascending: false }).limit(500)
+    licRows.push(...(data ?? []))
+  }
+  if (ctx.tenantId && !ctx.storeIds) {
+    const { data } = await svc.from('licenses').select(LIC_COLS).eq('tenant_id', ctx.tenantId).is('edge_id', null).order('created_at', { ascending: false }).limit(500)
+    licRows.push(...(data ?? []))
+  }
+  const edgeName = new Map(edges.map((e) => [e.id, e.name]))
+  for (const l of licRows) {
+    const edgeId = (l.edge_id as string | null) ?? null
+    rows.push({
+      id: l.id as string, edgeId,
+      edge: edgeId ? (edgeName.get(edgeId) ?? '(不明)') : null,
+      store: l.store_id ? (storeName.get(l.store_id as string) ?? '—') : null,
+      site: (l.site_name as string | null) ?? null,
+      org: (l.org_name as string | null) ?? null,
+      keyId: (l.license_key_id as string | null) ?? null,
+      edition: (l.edition as string | null) ?? null,
+      maxCameras: (l.max_cameras as number | null) ?? null,
+      maxNodes: (l.max_nodes as number | null) ?? null,
+      options: (l.options as string[] | null) ?? [],
+      cameras: edgeId ? (camByEdge.get(edgeId) ?? 0) : null,
+      expiresAt: (l.expires_at as string | null) ?? null,
+      issuedAt: (l.issued_at as string | null) ?? null,
+      boundMac: (l.bound_mac as string | null) ?? null,
+      version: l.license_version as number,
+      status: l.status as 'active' | 'revoked',
+    })
+  }
+
+  // 発行の履歴（運営だけ・パートナーと請求番号を含む）。操作中テナントがあればそのテナントだけ
+  if (isSuper) {
+    let hq = svc.from('license_issues')
+      .select('id, license_row_id, kind, prev_key_id, reason, license_key_id, org_name, site_name, edition, max_cameras, max_nodes, options, expires_at, partner, tier, plan, contract_start, billing_ref, approved_by, signature_checked, created_at')
+      .order('created_at', { ascending: false }).limit(200)
+    if (ctx.tenantId) hq = hq.eq('tenant_id', ctx.tenantId)
+    const { data } = await hq
+    for (const h of data ?? []) history.push(h as unknown as HistRow)
   }
 
   return (
@@ -96,7 +122,7 @@ export default async function LicensesPage() {
         crumb={[{ href: '/admin', label: t.breadcrumb.admin }, { href: '/admin/fleet', label: '拠点の G・VMS' }, { href: '/admin/licenses', label: 'ライセンス' }]} />
       <GvmsTabs current="/admin/licenses" />
       <div className="p-5">
-        <LicensesClient edges={edges} rows={rows} canIssue={canIssue} isSuper={isSuper} />
+        <LicensesClient edges={edges} rows={rows} history={history} canIssue={canIssue} isSuper={isSuper} />
       </div>
     </AdminShell>
   )

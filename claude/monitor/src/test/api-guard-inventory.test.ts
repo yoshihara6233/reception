@@ -125,6 +125,7 @@ const EXPECTED: Record<string, Guard> = {
   // 発行・差し替え・失効は運営だけ (2026-11-16)。一覧 (GET) は requireAdmin のまま (同じファイルに両方あり強い方で数える)
   '/api/admin/licenses': 'super-admin',
   '/api/admin/licenses/[id]': 'super-admin',
+  '/api/admin/licenses/history': 'super-admin',
   '/api/admin/geocode': 'admin',
   // 要望ボード（要望の収集 第 1 段・D-2-21）。全テナント横断なので運営だけ。
   '/api/admin/feedback': 'super-admin',
