@@ -7,14 +7,18 @@ import { requireAdmin } from '@/lib/admin/guard'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { resolveAdminContext } from '@/lib/tenant/acting'
 import { getT } from '@/lib/i18n/server'
-import { LicensesClient, type LicRow, type EdgeOpt, type HistRow } from './licenses-client'
+import { LicensesClient, type LicRow, type EdgeOpt, type HistRow, type SiteLicense } from './licenses-client'
+
+// 死活報告がこれより古ければ、拠点の状態は「分からない」とする（/admin/fleet と同じ 15 分）
+const STALE_MS = 15 * 60_000
+const isStale = (at: string | null) => !at || Date.now() - new Date(at).getTime() > STALE_MS
 
 /**
  * ライセンスのクラウド管理（LICENSE_SPEC.md・第1弾 A4）。
  * 発行・差し替え・失効は運営（super_admin）だけ（2026-11-16 発注者の決定・ライセンスは当社が発行する）。
  * テナント管理者・拠点管理者は自分の範囲の一覧を見るだけ。super_admin は横断。スコープは操作中テナント＋ RLS で担保（/admin/provisioning と同型）。
  * 2026-12-12（G・VMS の E-4-10）: 見出しはキーから読み取った値・拠点の無い行（閉域・評価）・
- * ライセンス待ち（MAC を申告していて有効なライセンスが無い拠点）・発行の履歴（運営だけ）を足した。
+ * 台帳に無い拠点（MAC を申告していて台帳に有効な行が無い・拠点が報告する状態つき）・発行の履歴（運営だけ）を足した。
  * パートナー・請求番号は履歴にだけあり、テナント管理者（パートナー）には出さない。
  */
 export const dynamic = 'force-dynamic'
@@ -42,6 +46,7 @@ export default async function LicensesPage() {
   const svc = createSupabaseService()
   const LIC_COLS = 'id, edge_id, store_id, org_name, max_cameras, max_nodes, edition, options, license_key_id, site_name, expires_at, bound_mac, issued_at, license_version, status, updated_at'
   const camByEdge = new Map<string, number>()
+  const siteByEdge = new Map<string, SiteLicense>()
   if (allowedIds.length > 0) {
     // nvms アップリンクのエッジ（発行対象）。MAC・現在カメラ台数も出す。
     const { data: ed } = await svc
@@ -56,8 +61,24 @@ export default async function LicensesPage() {
     // エッジごとの現在カメラ台数（nvms レコーダの recorder_cameras 数）。G・VMS で削除したカメラ
     // (removed_at あり) は数えない — 証跡の参照のため行は残っているが、ライセンスの台数ではない。
     if (edgeIds.length > 0) {
-      const { data: recs } = await svc.from('recorders').select('id, edge_id').eq('vendor', 'nvms').in('edge_id', edgeIds)
+      const { data: recs } = await svc.from('recorders').select('id, edge_id, health, health_at').eq('vendor', 'nvms').in('edge_id', edgeIds)
       const recEdge = new Map((recs ?? []).map((r) => [r.id as string, r.edge_id as string]))
+      // 拠点が死活報告で伝えるいま効いているライセンス（health.license・LICENSE_SPEC 付録 A.9）。
+      // 台帳に行が無くても、拠点の画面で手で入れたキーで動いていることがある（2026-12-12 の本番で
+      // カメラ 122 台の拠点を「評価版で動いている」と出してしまった）。台帳より現地が正。
+      for (const r of recs ?? []) {
+        const at = (r.health_at as string | null) ?? null
+        const h = r.health as Record<string, unknown> | null
+        const hl = h && typeof h.license === 'object' && h.license ? h.license as Record<string, unknown> : null
+        const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
+        siteByEdge.set(r.edge_id as string, {
+          state: str(hl?.state),
+          stale: isStale(at),
+          id: str(hl?.id), edition: str(hl?.edition), expiresAt: str(hl?.expires_at),
+          maxCameras: typeof hl?.max_cameras === 'number' ? hl.max_cameras : null,
+          reportedAt: at,
+        })
+      }
       const recIds = (recs ?? []).map((r) => r.id as string)
       if (recIds.length > 0) {
         const { data: cams } = await svc.from('recorder_cameras').select('recorder_id').in('recorder_id', recIds).is('removed_at', null).limit(200000)
@@ -69,7 +90,8 @@ export default async function LicensesPage() {
     }
     for (const e of ed ?? []) {
       edges.push({ id: e.id as string, name: (e.name as string) ?? '(無名)', store: storeName.get(e.store_id as string) ?? '—',
-        mac: (e.reported_mac as string | null) ?? null, cameras: camByEdge.get(e.id as string) ?? 0 })
+        mac: (e.reported_mac as string | null) ?? null, cameras: camByEdge.get(e.id as string) ?? 0,
+        site: siteByEdge.get(e.id as string) ?? null })
     }
   }
 
