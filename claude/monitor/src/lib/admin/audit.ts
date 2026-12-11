@@ -19,6 +19,7 @@ export interface AuditEntry {
              | 'user' | 'nvr_model' | 'session_limit' | 'bcp_settings'
              | 'feedback_item' | 'feedback_topic'
              | 'os_update_file'
+             | 'license'
   targetId:    string | null
   storeId:     string | null          // RLS スコープ用
   changes?:    Record<string, unknown>
