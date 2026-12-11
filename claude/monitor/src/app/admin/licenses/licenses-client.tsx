@@ -6,7 +6,12 @@ import { useRouter } from 'next/navigation'
 import { Trash2, ShieldCheck, Download } from 'lucide-react'
 import { ISSUE_ERROR_TEXT, KIND_LABEL, KIND_NEEDS_PREV, KIND_NEEDS_REASON, LICENSE_KINDS, jstDate, type LicenseKind } from '@/lib/admin/license-rules'
 
-export interface EdgeOpt { id: string; name: string; store: string; mac: string | null; cameras: number }
+/** 拠点が死活報告で伝える、いま効いているライセンス（health.license・LICENSE_SPEC 付録 A.9） */
+export interface SiteLicense {
+  state: string | null; stale: boolean; id: string | null; edition: string | null
+  expiresAt: string | null; maxCameras: number | null; reportedAt: string | null
+}
+export interface EdgeOpt { id: string; name: string; store: string; mac: string | null; cameras: number; site: SiteLicense | null }
 export interface LicRow {
   id: string; edgeId: string | null; edge: string | null; store: string | null; site: string | null
   org: string | null; keyId: string | null; edition: string | null
@@ -22,6 +27,32 @@ export interface HistRow {
 }
 
 const NO_EDGE = '__none__'
+const SITE_STATE: Record<string, { label: string; tone?: 'warn' | 'danger' }> = {
+  valid: { label: '有効' },
+  unlicensed: { label: '評価版（カメラ 4 台まで）', tone: 'warn' },
+  expired: { label: '期限切れ（増設は止まる）', tone: 'warn' },
+  machine_mismatch: { label: '機器の不一致', tone: 'danger' },
+}
+
+/** 拠点のライセンスの状態（報告が無い・古いときは「分からない」と言い、推し量らない） */
+function SiteState({ s }: { s: SiteLicense | null }) {
+  if (!s || !s.state) return <span className="text-slate-400">報告なし</span>
+  const def = SITE_STATE[s.state] ?? { label: s.state }
+  const color = def.tone === 'danger' ? 'var(--danger)' : def.tone === 'warn' ? 'var(--warn)' : undefined
+  return (
+    <span>
+      <span style={color ? { color } : undefined}>{def.label}</span>
+      {s.state !== 'unlicensed' && s.id && (
+        <span className="text-slate-500">
+          {' '}<span className="font-mono">{s.id}</span>
+          {s.maxCameras != null && <>・カメラ {s.maxCameras > 0 ? `${s.maxCameras.toLocaleString()} 台` : '無制限'}</>}
+          {s.expiresAt && <>・期限 <span className="font-mono">{jstDate(s.expiresAt)}</span></>}
+        </span>
+      )}
+      {s.stale && <span className="text-slate-400">（報告が 15 分以上前）</span>}
+    </span>
+  )
+}
 // 履歴の CSV（受け口から添付ファイルで返る。ページの移動ではないので <a> で開く・/admin/feedback と同じ）
 const HISTORY_CSV_HREF = '/api/admin/licenses/history?format=csv'
 const EDITION_LABEL: Record<string, string> = { standard: 'スタンダード', enterprise: 'エンタープライズ', evaluation: '評価' }
@@ -102,7 +133,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
   const activeByEdge = useMemo(() => new Map(rows.filter((r) => r.status === 'active' && r.edgeId).map((r) => [r.edgeId as string, r])), [rows])
   const noEdgeActive = rows.filter((r) => r.status === 'active' && !r.edgeId)
   const current = sel ? activeByEdge.get(sel.id) : noEdge && replaceId ? rows.find((r) => r.id === replaceId) : undefined
-  // ライセンス待ち: MAC を申告していて、有効なライセンスが無い拠点
+  // 台帳に無い拠点: MAC を申告していて、台帳に有効な行が無い拠点（拠点で手で入れたキーで動いていることもある）
   const waiting = edges.filter((e) => e.mac && !activeByEdge.has(e.id))
   const isEval = preview?.edition === 'evaluation'
   const paid = !!preview && !isEval && kind !== 'revoke'
@@ -150,15 +181,15 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
 
   return (
     <div className="space-y-5" style={{ ['--ok' as string]: '#2F7A4F', ['--warn' as string]: '#B5761A', ['--danger' as string]: '#A3332B' }}>
-      {/* ライセンス待ち */}
+      {/* 台帳に無い拠点 */}
       {waiting.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white text-sm">
-          <h2 className="border-b border-slate-100 px-5 py-3 font-bold text-slate-900">ライセンス待ち（{waiting.length.toLocaleString()} 拠点）</h2>
-          <p className="px-5 pt-3 text-xs text-slate-500">MAC を申告していて、有効なライセンスがまだ無い拠点です。届くまでは評価版（カメラ 4 台まで）で動いています。</p>
+          <h2 className="border-b border-slate-100 px-5 py-3 font-bold text-slate-900">台帳に無い拠点（{waiting.length.toLocaleString()} 拠点）</h2>
+          <p className="px-5 pt-3 text-xs text-slate-500">MAC を申告していて、クラウドの台帳に有効なライセンスが無い拠点です。「拠点の状態」は拠点の死活報告から出しています。「有効」なら、拠点の画面で手で入れたキーで動いています（台帳へ書き写してください）。</p>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-[11px] font-bold text-slate-500">
-                <tr><th className="px-4 py-2 text-left">拠点</th><th className="px-4 py-2 text-left">MAC</th><th className="px-4 py-2 text-right">カメラ</th><th className="px-4 py-2"></th></tr>
+                <tr><th className="px-4 py-2 text-left">拠点</th><th className="px-4 py-2 text-left">MAC</th><th className="px-4 py-2 text-right">カメラ</th><th className="px-4 py-2 text-left">拠点の状態</th><th className="px-4 py-2"></th></tr>
               </thead>
               <tbody>
                 {waiting.map((e) => (
@@ -166,6 +197,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
                     <td className="px-4 py-2">{e.store} / {e.name}</td>
                     <td className="px-4 py-2 font-mono">{e.mac}</td>
                     <td className="px-4 py-2 text-right font-mono tabular-nums">{e.cameras.toLocaleString()} 台</td>
+                    <td className="px-4 py-2"><SiteState s={e.site} /></td>
                     <td className="px-4 py-2 text-right">
                       {canIssue && <button onClick={() => pickTarget(e.id)} className="rounded border border-slate-300 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50">この拠点で登録</button>}
                     </td>
@@ -211,6 +243,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper }: { ed
               <p className="mt-1 text-[10px] text-slate-500">
                 現在カメラ {sel.cameras.toLocaleString()} 台・MAC <span className="font-mono">{sel.mac ?? '未申告'}</span>
                 {current && <> ・有効: <span className="font-mono">{current.keyId ?? `版 ${current.version}`}</span></>}
+                <br />拠点の状態: <SiteState s={sel.site} />
               </p>
             )}
           </label>
