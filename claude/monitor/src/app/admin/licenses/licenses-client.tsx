@@ -274,6 +274,66 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
 
   return (
     <div className="space-y-5" style={{ ['--ok' as string]: '#2F7A4F', ['--warn' as string]: '#B5761A', ['--danger' as string]: '#A3332B' }}>
+      {/* 台帳（いちばん上・2026-12-12 発注者） */}
+      <section className="rounded-lg border border-slate-200 bg-white text-sm">
+        <h2 className="border-b border-slate-100 px-5 py-3 font-bold text-slate-900">ライセンス台帳</h2>
+        {rows.length === 0 ? (
+          <p className="px-5 py-6 text-center text-xs text-slate-400">{isSuper ? 'まだありません。下の欄で発行・登録してください。' : 'まだありません。'}</p>
+        ) : (
+          <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-[11px] font-bold text-slate-500">
+              <tr>
+                <th className="px-4 py-2 text-left">発行先 / 拠点</th>
+                <th className="px-4 py-2 text-left">発行番号</th>
+                <th className="px-4 py-2 text-left">エディション</th>
+                <th className="px-4 py-2 text-right">カメラ（現在/上限）</th>
+                <th className="px-4 py-2 text-right">サーバ</th>
+                <th className="px-4 py-2 text-left">有効期限</th>
+                <th className="px-4 py-2 text-left">版/状態</th>
+                <th className="px-4 py-2 text-left">拠点での受け取り</th>
+                <th className="px-4 py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const ex = expiryState(r.expiresAt)
+                const over = r.maxCameras != null && r.maxCameras > 0 && r.cameras != null && r.cameras > r.maxCameras
+                return (
+                  <tr key={r.id} className="border-t border-slate-100 align-top">
+                    <td className="px-4 py-2.5"><div className="font-medium text-slate-900">{r.org ?? '（組織未設定）'}</div>
+                      <div className="text-slate-400">{r.edgeId ? `${r.store} / ${r.edge}` : `${r.site ?? '—'}（拠点なし）`}</div></td>
+                    <td className="px-4 py-2.5 font-mono">{r.keyId ?? '—'}</td>
+                    <td className="px-4 py-2.5">{r.edition ? (EDITION_LABEL[r.edition] ?? r.edition) : '—'}{r.options.includes('ai') ? '・AI' : ''}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                      <span className={over ? 'font-bold text-red-700' : ''}>{r.cameras != null ? r.cameras.toLocaleString() : '—'}</span> / {limit(r.maxCameras)}
+                      {over && <div className="text-[10px] text-red-700">上限超過</div>}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">{limit(r.maxNodes)}</td>
+                    <td className={'px-4 py-2.5 ' + (ex.cls === 'ex' ? 'text-red-700 font-semibold' : ex.cls === 'soon' ? 'text-amber-700' : 'text-slate-600')}>{ex.label}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="font-mono">v{r.version}</span>{' '}
+                      <span className={'ml-1 rounded px-2 py-0.5 text-[11px] font-semibold ' + (r.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500')}>
+                        {r.status === 'active' ? '有効' : '失効'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5"><Delivery r={r} /></td>
+                    <td className="px-4 py-2.5 text-right">
+                      {r.status === 'active' && isSuper && (
+                        <button onClick={() => revoke(r)} className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-0.5 text-[11px] text-red-700 hover:bg-red-50">
+                          <Trash2 size={12} strokeWidth={1.5} aria-hidden /> 台帳で失効
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          </div>
+        )}
+      </section>
+
       {/* 台帳に無い拠点 */}
       {waiting.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white text-sm">
@@ -485,66 +545,6 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
         )}
       </section>
       )}
-
-      {/* 台帳 */}
-      <section className="rounded-lg border border-slate-200 bg-white text-sm">
-        <h2 className="border-b border-slate-100 px-5 py-3 font-bold text-slate-900">ライセンス台帳</h2>
-        {rows.length === 0 ? (
-          <p className="px-5 py-6 text-center text-xs text-slate-400">まだありません。上で登録してください。</p>
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-[11px] font-bold text-slate-500">
-              <tr>
-                <th className="px-4 py-2 text-left">発行先 / 拠点</th>
-                <th className="px-4 py-2 text-left">発行番号</th>
-                <th className="px-4 py-2 text-left">エディション</th>
-                <th className="px-4 py-2 text-right">カメラ（現在/上限）</th>
-                <th className="px-4 py-2 text-right">サーバ</th>
-                <th className="px-4 py-2 text-left">有効期限</th>
-                <th className="px-4 py-2 text-left">版/状態</th>
-                <th className="px-4 py-2 text-left">拠点での受け取り</th>
-                <th className="px-4 py-2"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const ex = expiryState(r.expiresAt)
-                const over = r.maxCameras != null && r.maxCameras > 0 && r.cameras != null && r.cameras > r.maxCameras
-                return (
-                  <tr key={r.id} className="border-t border-slate-100 align-top">
-                    <td className="px-4 py-2.5"><div className="font-medium text-slate-900">{r.org ?? '（組織未設定）'}</div>
-                      <div className="text-slate-400">{r.edgeId ? `${r.store} / ${r.edge}` : `${r.site ?? '—'}（拠点なし）`}</div></td>
-                    <td className="px-4 py-2.5 font-mono">{r.keyId ?? '—'}</td>
-                    <td className="px-4 py-2.5">{r.edition ? (EDITION_LABEL[r.edition] ?? r.edition) : '—'}{r.options.includes('ai') ? '・AI' : ''}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                      <span className={over ? 'font-bold text-red-700' : ''}>{r.cameras != null ? r.cameras.toLocaleString() : '—'}</span> / {limit(r.maxCameras)}
-                      {over && <div className="text-[10px] text-red-700">上限超過</div>}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">{limit(r.maxNodes)}</td>
-                    <td className={'px-4 py-2.5 ' + (ex.cls === 'ex' ? 'text-red-700 font-semibold' : ex.cls === 'soon' ? 'text-amber-700' : 'text-slate-600')}>{ex.label}</td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-mono">v{r.version}</span>{' '}
-                      <span className={'ml-1 rounded px-2 py-0.5 text-[11px] font-semibold ' + (r.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500')}>
-                        {r.status === 'active' ? '有効' : '失効'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5"><Delivery r={r} /></td>
-                    <td className="px-4 py-2.5 text-right">
-                      {r.status === 'active' && isSuper && (
-                        <button onClick={() => revoke(r)} className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-0.5 text-[11px] text-red-700 hover:bg-red-50">
-                          <Trash2 size={12} strokeWidth={1.5} aria-hidden /> 台帳で失効
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </section>
 
       {/* 発行の履歴（運営だけ） */}
       {isSuper && (
