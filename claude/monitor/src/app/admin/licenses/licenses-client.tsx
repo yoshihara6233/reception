@@ -274,7 +274,15 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
         </section>
       )}
 
-      {/* 登録・差し替え */}
+      {/* テナント管理者・拠点管理者には、発行の欄の代わりに案内の 1 行だけを出す（2026-12-12 発注者） */}
+      {!isSuper && (
+        <p className="rounded-lg border border-slate-200 bg-white px-5 py-3 text-xs text-slate-600">
+          ライセンスの発行・差し替え・失効は、運営（当社）が行います。ご依頼は当社の窓口へお送りください。
+        </p>
+      )}
+
+      {/* 発行・登録（運営だけ） */}
+      {isSuper && (
       <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
         <div className="mb-1 flex items-center gap-3">
           <h2 className="font-bold text-slate-900">ライセンスの発行・登録</h2>
@@ -301,11 +309,6 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
           <li>拠点は、いま効いているものより<b>古い発行日</b>のキーを受け付けません。台帳も断ります。</li>
           <li>拠点の無い行（閉域・評価）は台帳の記録だけで、配送はしません。キーはメールで送ります。</li>
         </ul>
-        {!isSuper && (
-          <p className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-            ライセンスの発行・差し替え・失効は、運営（当社）が行います。ご依頼は当社の窓口へお送りください。
-          </p>
-        )}
         {isSuper && !canIssue && (
           <p className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
             操作中テナントを選択すると登録できます（上部の「切替」から）。
@@ -453,6 +456,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
           </ul>
         )}
       </section>
+      )}
 
       {/* 台帳 */}
       <section className="rounded-lg border border-slate-200 bg-white text-sm">
