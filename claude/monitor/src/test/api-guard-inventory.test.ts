@@ -239,6 +239,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/cron/feedback-attachments': 'cron',
   // 要望の新着を毎朝 8:30 にまとめて運営へ知らせる（基本設計 §3.5）
   '/api/cron/feedback-digest': 'cron',
+  '/api/cron/license-expiry': 'cron',
   '/api/edge/bootstrap': 'device-token',
   '/api/edge/config': 'device-token',
   '/api/edge/events': 'device-token',
