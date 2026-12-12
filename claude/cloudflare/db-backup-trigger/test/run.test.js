@@ -4,18 +4,21 @@ import assert from 'node:assert/strict'
 import { run } from '../src/index.js'
 
 const env = {
-  GH_REPO: 'o/r', GH_WORKFLOW: 'db-backup.yml', GH_REF: 'design/v2-redesign', STALE_MINUTES: '90',
+  GH_REPO: 'o/r', GH_WORKFLOW: 'db-backup.yml', GH_REF: 'design/v2-redesign', STALE_MINUTES: '90', RECHECK_SECONDS: '0',
   GITHUB_TOKEN: 'tkn', RESEND_API_KEY: 'rk', ALERT_EMAILS: 'ops@example.jp',
 }
 const NOW = Date.parse('2026-12-11T05:17:00Z') // UTC 5 時 (6 時間ごとの念押しの回ではない)
 
+// lastSuccess は 1 つの時刻か、引くたびに変わる時刻の並び (1 回目・2 回目…)
 function stub({ dispatchStatus = 204, lastSuccess }) {
   const calls = []
+  let n = 0
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method || 'GET' })
     if (String(url).endsWith('/dispatches')) return new Response(null, { status: dispatchStatus })
     if (String(url).includes('/runs?')) {
-      return Response.json({ workflow_runs: lastSuccess ? [{ run_started_at: lastSuccess }] : [] })
+      const t = Array.isArray(lastSuccess) ? lastSuccess[Math.min(n++, lastSuccess.length - 1)] : lastSuccess
+      return Response.json({ workflow_runs: t ? [{ conclusion: 'success', run_started_at: t }] : [] })
     }
     if (String(url).includes('resend.com')) return Response.json({ id: 'm1' })
     throw new Error('unexpected ' + url)
@@ -35,6 +38,19 @@ test('控えが 2 時間前で止まっていればメールする', async () =>
   const calls = stub({ lastSuccess: '2026-12-11T03:10:00Z' })
   await run(env, NOW)
   assert.equal(mails(calls), 1)
+})
+
+test('★古く見えても、引き直して新しければメールしない (12/12 6:17 の誤報)', async () => {
+  const calls = stub({ lastSuccess: ['2026-12-11T03:17:21Z', '2026-12-11T04:17:21Z'] })
+  await run(env, NOW)
+  assert.equal(calls.filter((c) => c.url.includes('/runs?')).length, 2)
+  assert.equal(mails(calls), 0)
+})
+
+test('新しく見えれば引き直さない', async () => {
+  const calls = stub({ lastSuccess: '2026-12-11T04:17:40Z' })
+  await run(env, NOW)
+  assert.equal(calls.filter((c) => c.url.includes('/runs?')).length, 1)
 })
 
 test('起動が 401 でも、控えが新しく念押しの回でなければ黙る (古くなった回で知らせる)', async () => {

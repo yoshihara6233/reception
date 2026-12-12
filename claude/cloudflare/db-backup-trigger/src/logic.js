@@ -15,10 +15,15 @@ export function dispatchRequest(repo, workflow, ref, token) {
   }
 }
 
-/** 最後に成功した実行を 1 件だけ引く要求。 */
+/**
+ * 直近の実行を引く要求。成功だけに絞る `status=success` は使わない。
+ * 2026-12-12 6:17 (JST) に、絞った問い合わせが 1 時間前に成功した回を返さず 2 時間前の回を返し、
+ * 控えは毎時成功していたのに「止まっています」と誤報した (GitHub 側の一覧の反映の遅れとみる)。
+ * 絞らずに直近の 20 件を引き、その中から成功を探す。
+ */
 export function latestSuccessRequest(repo, workflow, token) {
   return {
-    url: `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/runs?status=success&per_page=1`,
+    url: `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/runs?per_page=20`,
     init: { method: 'GET', headers: githubHeaders(token, false) },
   }
 }
@@ -35,11 +40,19 @@ function githubHeaders(token, json) {
   return h
 }
 
-/** runs の応答から、最後に成功した実行の開始時刻 (ミリ秒) を取り出す。無ければ null。 */
+/**
+ * runs の応答から、成功した実行のうちいちばん新しい開始時刻 (ミリ秒) を取り出す。無ければ null。
+ * 並びに頼らず、成功 (conclusion = success) の中の最大を取る (実行中・失敗の回が先頭に来ても構わない)。
+ */
 export function latestSuccessAt(body) {
-  const run = body && Array.isArray(body.workflow_runs) ? body.workflow_runs[0] : null
-  const t = run ? Date.parse(run.run_started_at || run.created_at || '') : NaN
-  return Number.isFinite(t) ? t : null
+  const runs = body && Array.isArray(body.workflow_runs) ? body.workflow_runs : []
+  let best = null
+  for (const run of runs) {
+    if (!run || run.conclusion !== 'success') continue
+    const t = Date.parse(run.run_started_at || run.created_at || '')
+    if (Number.isFinite(t) && (best === null || t > best)) best = t
+  }
+  return best
 }
 
 /**

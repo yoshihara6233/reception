@@ -52,27 +52,41 @@ export async function run(env, now) {
   else console.log('[db-backup-trigger] 起動しました')
 
   // 2. 見張り
-  let ageMinutes = null
-  try {
-    const q = latestSuccessRequest(repo, workflow, token)
-    const res = await fetch(q.url, q.init)
-    if (res.ok) {
-      const at = latestSuccessAt(await res.json())
-      if (at !== null) ageMinutes = Math.max(0, Math.floor((now - at) / 60000))
-    } else {
-      console.error('[db-backup-trigger] 実行の記録を引けません', res.status)
-    }
-  } catch (e) {
-    console.error('[db-backup-trigger] 実行の記録を引けません', e && e.name)
+  const staleMinutes = Number(env.STALE_MINUTES || 90)
+  let ageMinutes = await successAge(repo, workflow, token, now)
+  // 古く見えたら、少し待ってもう一度引く (GitHub の一覧の反映の遅れで誤報しないため・2026-12-12)。
+  // 本当に止まっていれば 2 回とも古いので、知らせは遅れない
+  if (ageMinutes === null || ageMinutes > staleMinutes) {
+    const waitMs = Number(env.RECHECK_SECONDS ?? 30) * 1000
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs))
+    const again = await successAge(repo, workflow, token, now)
+    if (again !== null && (ageMinutes === null || again < ageMinutes)) ageMinutes = again
+    console.log('[db-backup-trigger] 古く見えたので引き直しました', JSON.stringify({ ageMinutes }))
   }
 
-  const staleMinutes = Number(env.STALE_MINUTES || 90)
   const utcHour = new Date(now).getUTCHours()
   // 控えが古くなれば知らせる (起動が失敗し続ければ 90 分で古くなるので、ここで拾える)。
   // GitHub の予約の実行がまれに動いて控えが新しく見える間も、起動の失敗は 6 時間ごとに知らせる
   const alert = shouldAlert({ ageMinutes, staleMinutes, utcHour })
     || (dispatchError !== null && utcHour % 6 === 0)
   if (alert) await notify(env, BACKUP_SUBJECT, alertText({ ageMinutes, dispatchError, repo }))
+}
+
+/** 最後に成功した控えが何分前か。引けなければ null。 */
+async function successAge(repo, workflow, token, now) {
+  try {
+    const q = latestSuccessRequest(repo, workflow, token)
+    const res = await fetch(q.url, q.init)
+    if (!res.ok) {
+      console.error('[db-backup-trigger] 実行の記録を引けません', res.status)
+      return null
+    }
+    const at = latestSuccessAt(await res.json())
+    return at === null ? null : Math.max(0, Math.floor((now - at) / 60000))
+  } catch (e) {
+    console.error('[db-backup-trigger] 実行の記録を引けません', e && e.name)
+    return null
+  }
 }
 
 /** 外からの死活監視 (5 分ごと・src/health.js)。 */
