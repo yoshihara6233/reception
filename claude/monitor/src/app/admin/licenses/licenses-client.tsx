@@ -10,6 +10,7 @@ import { ISSUE_ERROR_TEXT, KIND_LABEL, KIND_NEEDS_PREV, KIND_NEEDS_REASON, LICEN
 export interface SiteLicense {
   state: string | null; stale: boolean; id: string | null; edition: string | null
   expiresAt: string | null; maxCameras: number | null; reportedAt: string | null
+  appliedVersion: number | null; rejected: string | null
 }
 export interface EdgeOpt { id: string; name: string; store: string; mac: string | null; cameras: number; site: SiteLicense | null }
 export interface LicRow {
@@ -17,6 +18,8 @@ export interface LicRow {
   org: string | null; keyId: string | null; edition: string | null
   maxCameras: number | null; maxNodes: number | null; options: string[]; cameras: number | null
   expiresAt: string | null; issuedAt: string | null; boundMac: string | null; version: number; status: 'active' | 'revoked'
+  /** 拠点が報告するいま効いているライセンス（拠点の無い行は null） */
+  siteLic: SiteLicense | null
 }
 export interface HistRow {
   id: string; license_row_id: string | null; kind: string; prev_key_id: string | null; reason: string | null
@@ -53,6 +56,31 @@ function SiteState({ s }: { s: SiteLicense | null }) {
     </span>
   )
 }
+/**
+ * 台帳の行のキーを拠点が受け取ったか（拠点の死活報告と台帳の突き合わせ・LICENSE_SPEC 付録 D・E）。
+ * 拠点の発行番号が台帳と同じなら受け取り済み。違えば、受けられなかった理由があればそれを、
+ * 無ければ「届く前」（拠点の問い合わせは 10 分ごと）。報告が無い・古いときは推し量らない。
+ */
+function Delivery({ r }: { r: LicRow }) {
+  if (r.status !== 'active') return <span className="text-slate-400">—</span>
+  if (!r.edgeId) return <span className="text-slate-400">配送なし（拠点なし）</span>
+  const s = r.siteLic
+  if (!s || !s.state) return <span className="text-slate-400">報告なし</span>
+  const stale = s.stale && <span className="text-slate-400">（報告が 15 分以上前）</span>
+  if (s.id && s.id === r.keyId) {
+    const bad = s.state !== 'valid'
+    return <span><span style={{ color: bad ? 'var(--warn)' : 'var(--ok)' }}>受け取り済み</span>{bad && <span style={{ color: 'var(--warn)' }}>（{SITE_STATE[s.state]?.label ?? s.state}）</span>}{stale}</span>
+  }
+  if (s.rejected) return <span><span style={{ color: 'var(--danger)' }}>受け取れなかった</span><div className="text-[10px] text-slate-500">{s.rejected}</div>{stale}</span>
+  return (
+    <span>
+      <span style={{ color: 'var(--warn)' }}>届く前</span>
+      <div className="text-[10px] text-slate-500">拠点はいま {s.id ? <span className="font-mono">{s.id}</span> : SITE_STATE[s.state]?.label ?? s.state}・10 分ごとに取りに来ます</div>
+      {stale}
+    </span>
+  )
+}
+
 // 履歴の CSV（受け口から添付ファイルで返る。ページの移動ではないので <a> で開く・/admin/feedback と同じ）
 const HISTORY_CSV_HREF = '/api/admin/licenses/history?format=csv'
 const EDITION_LABEL: Record<string, string> = { standard: 'スタンダード', enterprise: 'エンタープライズ', evaluation: '評価' }
@@ -475,6 +503,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
                 <th className="px-4 py-2 text-right">サーバ</th>
                 <th className="px-4 py-2 text-left">有効期限</th>
                 <th className="px-4 py-2 text-left">版/状態</th>
+                <th className="px-4 py-2 text-left">拠点での受け取り</th>
                 <th className="px-4 py-2"></th>
               </tr>
             </thead>
@@ -500,6 +529,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
                         {r.status === 'active' ? '有効' : '失効'}
                       </span>
                     </td>
+                    <td className="px-4 py-2.5"><Delivery r={r} /></td>
                     <td className="px-4 py-2.5 text-right">
                       {r.status === 'active' && isSuper && (
                         <button onClick={() => revoke(r)} className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-0.5 text-[11px] text-red-700 hover:bg-red-50">
