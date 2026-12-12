@@ -77,6 +77,9 @@ export default async function LicensesPage() {
           id: str(hl?.id), edition: str(hl?.edition), expiresAt: str(hl?.expires_at),
           maxCameras: typeof hl?.max_cameras === 'number' ? hl.max_cameras : null,
           reportedAt: at,
+          // 拠点がいま当てているキーが届いた配送の版（付録 E）と、直近に受けられなかった理由
+          appliedVersion: typeof hl?.applied_version === 'number' ? hl.applied_version : null,
+          rejected: str((hl?.last_rejected as { reason?: unknown } | undefined)?.reason)?.slice(0, 200) ?? null,
         })
       }
       const recIds = (recs ?? []).map((r) => r.id as string)
@@ -123,6 +126,7 @@ export default async function LicensesPage() {
       expiresAt: (l.expires_at as string | null) ?? null,
       issuedAt: (l.issued_at as string | null) ?? null,
       boundMac: (l.bound_mac as string | null) ?? null,
+      siteLic: edgeId ? (siteByEdge.get(edgeId) ?? null) : null,
       version: l.license_version as number,
       status: l.status as 'active' | 'revoked',
     })
