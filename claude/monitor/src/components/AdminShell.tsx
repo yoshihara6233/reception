@@ -105,10 +105,17 @@ export function getSecurityNav(t: Msg, opts?: { patrol?: boolean }): NavItem[] {
  * 警備システム（オプション・接続仕様 §17）の左メニュー。上のタブ「警備」の中身。
  * 以前は PATROL のメニューの末尾に混ぜていたが、別の製品なので分けた（2026-12-17 発注者の指示）。
  * 日々見る記録を上に、設定を下に置く。
+ * /security/guard/patrol（設定）と /security/guard/patrols（記録）は前が同じなので、設定は exact にする。
  */
 export function getGuardNav(opts?: { guardAlarm?: boolean; guardPatrol?: boolean }): NavItem[] {
   const items: NavItem[] = []
   if (opts?.guardAlarm === true) items.push({ href: '/security/guard/alarms', label: '発報の映像の記録', icon: '☰' })
+  if (opts?.guardPatrol === true) {
+    items.push(
+      { href: '/security/guard/patrols', label: '巡回の記録', icon: '📋' },
+      { href: '/security/guard/patrol', label: '巡回の設定', icon: '⏱', exact: true },
+    )
+  }
   if (opts?.guardAlarm === true || opts?.guardPatrol === true) {
     items.push({ href: '/security/guard', label: '警備システムの設定', icon: '⚙', exact: true })
   }

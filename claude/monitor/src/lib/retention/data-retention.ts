@@ -579,6 +579,49 @@ export async function purgeGuardFrames(
   return out
 }
 
+/**
+ * 警備システムの巡回の静止画。発報の静止画と同じ期間 (guard_settings.alarm_retention_days) で消す。
+ * 記録 (だれが・いつ・所見) は残し、消し終えた印 (frames_purged_at) を付ける。基本画像は消さない
+ * (置き場の別の場所にあり、ここでは巡回の行が指す静止画だけを消す)。
+ */
+export async function purgeGuardPatrolFrames(
+  svc: SupabaseClient, now: Date, dryRun: boolean,
+): Promise<StepResult & { objects: number }> {
+  const out = { ...empty(), objects: 0 }
+  const { data: sets, error: sErr } = await svc.from('guard_settings').select('tenant_id, alarm_retention_days')
+  if (sErr) { out.errors.push(`guard_settings select: ${sErr.message}`); return out }
+  const days = new Map(((sets ?? []) as { tenant_id: string; alarm_retention_days: number | null }[])
+    .map((r) => [r.tenant_id, Math.max(r.alarm_retention_days ?? RETENTION.guardFramesDefaultDays, RETENTION.guardFramesMinDays)]))
+  const { data, error } = await svc
+    .from('guard_patrol_runs')
+    .select('id, tenant_id, created_at')
+    .is('frames_purged_at', null)
+    .lt('created_at', daysAgo(now, RETENTION.guardFramesMinDays).toISOString())
+    .order('created_at', { ascending: true })
+    .limit(LIMITS.guardViewsPerRun * 5)
+  if (error) { out.errors.push(`guard_patrol_runs select: ${error.message}`); return out }
+  const due = ((data ?? []) as { id: string; tenant_id: string; created_at: string }[])
+    .filter((v) => v.created_at < daysAgo(now, days.get(v.tenant_id) ?? RETENTION.guardFramesDefaultDays).toISOString())
+    .slice(0, LIMITS.guardViewsPerRun)
+  out.targets = due.length
+  if (dryRun) return out
+
+  for (const v of due) {
+    const tag = v.id.slice(0, 8)
+    const { data: shots, error: fErr } = await svc.from('guard_patrol_shots').select('storage_path').eq('run_id', v.id).eq('status', 'completed')
+    if (fErr) { out.failed++; out.errors.push(`guard patrol shots ${tag}: ${fErr.message}`); continue }
+    const paths = ((shots ?? []) as { storage_path: string }[]).map((f) => f.storage_path).filter(Boolean)
+    const rmErr = paths.length > 0 ? await removeObjects(svc, GUARD_BUCKET, paths) : null
+    if (rmErr) { out.failed++; out.errors.push(`guard patrol remove ${tag}: ${rmErr}`); continue }
+    out.objects += paths.length
+    // 行は消さない (ポイントごとの所見が載っている)。静止画を消し終えた印だけを付ける
+    const { error: mErr } = await svc.from('guard_patrol_runs').update({ frames_purged_at: now.toISOString() }).eq('id', v.id)
+    if (mErr) { out.failed++; out.errors.push(`guard patrol mark ${tag}: ${mErr.message}`); continue }
+    out.deleted++
+  }
+  return out
+}
+
 // ── まとめ ──────────────────────────────────────────────────────────────────
 
 async function guarded<T extends StepResult>(fn: () => Promise<T>, fallback: T): Promise<T> {
@@ -601,10 +644,11 @@ export async function runDataRetention(svc: SupabaseClient, opts: { now: Date; d
     () => purgeOlderThan(svc, 'video_sessions', 'created_at', cutoffs.video_sessions, dryRun, true), empty())
   const diagnostics = await guarded(() => purgeDiagnostics(svc, now, dryRun), empty())
   const guard_frames = await guarded(() => purgeGuardFrames(svc, now, dryRun), { ...empty(), objects: 0 })
+  const guard_patrol_frames = await guarded(() => purgeGuardPatrolFrames(svc, now, dryRun), { ...empty(), objects: 0 })
 
   const steps = {
     employee_faces_deactivated, employee_faces_unused, employee_names, employee_photo_orphans,
-    bcp_raw, admin_audit_log, live_sessions, video_sessions, diagnostics, guard_frames,
+    bcp_raw, admin_audit_log, live_sessions, video_sessions, diagnostics, guard_frames, guard_patrol_frames,
   }
   const ok = Object.values(steps).every((s) => s.errors.length === 0 && s.failed === 0)
   return { ok, dry_run: dryRun, now: now.toISOString(), cutoffs, steps }

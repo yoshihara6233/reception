@@ -214,7 +214,7 @@ export function GuardSettingsClient({ options }: { options: { alarm: boolean; pa
             <input type="number" min={1} max={120} className={`${input} mt-1 block w-24 font-ge-mono`} value={idle} onChange={(e) => setIdle(e.target.value)} />
           </label>
           {options.alarm && (
-            <label className="text-xs text-ge-ink-3 dark:text-gedink2">発報の前後の静止画を持つ日数（30〜400）。過ぎると静止画を消します（確認の記録は残ります）
+            <label className="text-xs text-ge-ink-3 dark:text-gedink2">発報と巡回の静止画を持つ日数（30〜400）。過ぎると静止画を消します（確認の記録は残ります）
               <input type="number" min={30} max={400} className={`${input} mt-1 block w-24 font-ge-mono`} value={keep} onChange={(e) => setKeep(e.target.value)} />
             </label>
           )}

@@ -27,6 +27,7 @@ import { listPatrolCameraIds, buildCaptureCommand } from '@/lib/security/patrol-
 import { pickPrimaryEdge } from '@/lib/edge/primary-edge'
 import { generateAndStoreRunReport } from '@/lib/security/patrol-report'
 import { dbErrorCode } from '@/lib/api/db-error'
+import { dispatchDuePatrols } from '@/lib/guard/patrols'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -117,6 +118,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   //    定時巡回は日次ロールアップ(security-report cron)に任せるため対象外。
   const finalizedReports = await finalizeManualReports(supa, now)
 
+  // ── 警備システムの遠隔の巡回（接続仕様 §17.6）。上の巡回（エッジ端末の AI 警備）とは別の仕組みで、
+  //    時刻の来た施設の G・VMS へ撮影の指示を出す。失敗しても、上の巡回の結果は返す。
+  let guardPatrols: { started: number; skipped: number; closed: number } | null = null
+  try { guardPatrols = await dispatchDuePatrols(supa, now) } catch (e) {
+    console.error('[cron/security-patrol] 警備システムの巡回を始められませんでした', { message: e instanceof Error ? e.message : String(e) })
+  }
+
   // ── 保持 30 日 purge（毎時1回だけ＝10分cronの無駄打ち回避）
   let purged: { runs: number } | null = null
   if (now.getUTCMinutes() < cronWindowMin) {
@@ -132,6 +140,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     skippedOffline,
     skippedNoCam,
     finalizedReports,
+    guardPatrols,
     purged,
     details,
   })

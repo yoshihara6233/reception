@@ -9,17 +9,18 @@
  * - 映像や所見を扱う前に、担当の警備員が社員番号を入れる（暗証番号は使わない）。
  *   入れた直後に氏名を大きく出し、確かめてから効かせる
  * - 発報が届いたら、音と通知で知らせ、一覧に出す。映像は AlarmViews.tsx の窓で見る
- * - 巡回の中身は、次の段で足す
+ * - 巡回が撮り終わったら、確認待ちの一覧に出す（音は鳴らさない）。PatrolViews.tsx の窓で、基本画像と並べて確かめる
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlarmDialog, AlarmList, type OpenAlarm } from './AlarmViews'
+import { PatrolDialog, PatrolList, type OpenPatrol } from './PatrolViews'
 
 interface Operator { name: string; employee_no: string }
 interface PollState {
   armed: boolean
   operator: Operator | null
   alarms: { unchecked: number; checking: number; open: OpenAlarm[] }
-  patrols: { waiting: number; rev: number }
+  patrols: { waiting: number; checking: number; open: OpenPatrol[] }
 }
 interface Props {
   stationName: string
@@ -56,8 +57,10 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
   const [dialog, setDialog] = useState(false)
   const [clock, setClock] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [openPatrolId, setOpenPatrolId] = useState<string | null>(null)
   // 社員番号を入れたあとに開く発報（「担当を入力して開く」を押したとき）
   const [pendingId, setPendingId] = useState<string | null>(null)
+  const [pendingPatrolId, setPendingPatrolId] = useState<string | null>(null)
   // もう知らせた発報。最初の返事の分は鳴らさない（画面を開いた時点で残っていたもの）
   const known = useRef<Set<string> | null>(null)
   const audio = useRef<AudioContext | null>(null)
@@ -146,6 +149,11 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
     setPendingId(id)
     setDialog(true)
   }
+  const openPatrol = (id: string) => {
+    if (operator) { setOpenPatrolId(id); return }
+    setPendingPatrolId(id)
+    setDialog(true)
+  }
 
   if (gone) {
     return (
@@ -212,9 +220,8 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
             hasOperator={!!operator} onOpen={openAlarm} />
         )}
         {options.patrol && (
-          <Panel title="確認待ちの巡回" count={state?.patrols.waiting ?? 0}>
-            確認待ちの巡回はありません。
-          </Panel>
+          <PatrolList patrols={state?.patrols.open ?? []} total={(state?.patrols.waiting ?? 0) + (state?.patrols.checking ?? 0)}
+            hasOperator={!!operator} onOpen={openPatrol} />
         )}
         {!operator && (
           <p className="text-sm text-ge-ink-3 md:col-span-2 dark:text-gedink2">
@@ -227,12 +234,17 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
         <AlarmDialog id={openId} onClose={() => setOpenId(null)}
           onOperatorLost={() => { setPendingId(openId); setOpenId(null); setState((s) => (s ? { ...s, operator: null } : s)); setDialog(true) }} />
       )}
+      {openPatrolId && (
+        <PatrolDialog id={openPatrolId} onClose={() => setOpenPatrolId(null)}
+          onOperatorLost={() => { setPendingPatrolId(openPatrolId); setOpenPatrolId(null); setState((s) => (s ? { ...s, operator: null } : s)); setDialog(true) }} />
+      )}
       {dialog && (
         <OperatorDialog
-          onClose={() => { setDialog(false); setPendingId(null) }}
+          onClose={() => { setDialog(false); setPendingId(null); setPendingPatrolId(null) }}
           onStarted={(op) => {
             setState((s) => (s ? { ...s, operator: op } : s)); setDialog(false)
             if (pendingId) { setOpenId(pendingId); setPendingId(null) }
+            else if (pendingPatrolId) { setOpenPatrolId(pendingPatrolId); setPendingPatrolId(null) }
           }}
           idleMin={operatorIdleMin}
         />
@@ -246,19 +258,6 @@ function Centered({ children }: { children: React.ReactNode }) {
     <main className="flex min-h-screen items-center justify-center bg-ge-paper px-4 dark:bg-gedbg">
       <div className="w-full max-w-md rounded-[10px] border border-ge-line bg-white p-6 text-center dark:border-gedline dark:bg-gedbg2">{children}</div>
     </main>
-  )
-}
-
-function Panel({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
-  return (
-    <section className="rounded-md border border-ge-line bg-white p-4 dark:border-gedline dark:bg-gedbg2">
-      <h2 className="flex items-baseline gap-2 text-sm font-bold">
-        {title}
-        <span className="font-ge-mono text-xl tabular-nums">{count.toLocaleString('ja-JP')}</span>
-        <span className="text-xs font-normal text-ge-ink-3 dark:text-gedink2">件</span>
-      </h2>
-      <p className="mt-2 text-sm text-ge-ink-3 dark:text-gedink2">{children}</p>
-    </section>
   )
 }
 

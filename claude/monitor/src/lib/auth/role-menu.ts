@@ -52,6 +52,8 @@ const NAV_RULES: Record<string, (role: string | null | undefined) => boolean> = 
   // 警備システムの設定と記録（席・警備員・発報の入力・確認票）。受け口は requireGuardAdmin
   '/security/guard':        isTenantAdminOrSuper,
   '/security/guard/alarms': isTenantAdminOrSuper,
+  '/security/guard/patrol':  isTenantAdminOrSuper,
+  '/security/guard/patrols': isTenantAdminOrSuper,
   '/alarms/settings':   canManage,
   '/bcp/test':          canManage,
 }
