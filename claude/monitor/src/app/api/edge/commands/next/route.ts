@@ -15,6 +15,10 @@
  * 返す（lib/video/dispatch.ts）。30 秒ごとの合図を複数セッションぶん流しても既存の
  * 指示と枠を奪い合わず、署名付きの送り先も DB に置かずに済む。
  *
+ * 枠と遠隔視聴の間に、指示の列（edge_command_queue・接続仕様 §17.5・lib/edge/command-queue.ts）を
+ * 見る。渡す順は「1 枠 → 列（優先度の順）→ 遠隔視聴」。列に入るのは警備の映像（§17）の指示で、
+ * いまある書き手は 1 枠のまま。拠点から見た形（1 回に 1 件・無ければ 204）は変わらない。
+ *
  * 返事（204 も 200 も）に次の問い合わせまでの間を見出し X-GVMS-Poll-Interval（ミリ秒）で付ける
  * （接続仕様 §16・D-2-25・lib/edge/poll-interval.ts）。急ぎの期限の内・遠隔視聴中・指示を渡したときは
  * 1 秒、ほかは 10 秒。見出しを読まない古い G・VMS は今までどおり 1 秒ごとに来る。
@@ -25,6 +29,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { authenticateEdge } from '@/lib/edge/device-auth'
 import { pollVideoCommand } from '@/lib/video/dispatch'
+import { claimNextQueued } from '@/lib/edge/command-queue'
 import { POLL_FAST_MS, pollIntervalHeaders, pollIntervalMs } from '@/lib/edge/poll-interval'
 import { STREAM_VIEWED_HEADER, streamViewedValue } from '@/lib/edge/stream-viewed'
 import { dbErrorCode } from '@/lib/api/db-error'
@@ -63,6 +68,14 @@ export async function GET(req: NextRequest) {
 
   const cmd = data?.pending_command as { action?: string; request_id?: string } | null
   if (!cmd || typeof cmd.request_id !== 'string' || typeof cmd.action !== 'string') {
+    // 列の指示。受領の記録は 1 枠と同じく残す（失敗しても渡す — 記録は監視のため）
+    const queued = await claimNextQueued(svc, edge.id)
+    if (queued) {
+      await svc
+        .from('edge_command_runs')
+        .insert({ request_id: queued.request_id, edge_id: edge.id, action: queued.action })
+      return NextResponse.json(queued, { headers: headersFor(POLL_FAST_MS, data) })
+    }
     const { command: video, active } = await pollVideoCommand(svc, edge.id)
     const headers = headersFor(video ? POLL_FAST_MS : pollIntervalMs(data?.poll_fast_until, active), data)
     if (video) return NextResponse.json(video, { headers })
