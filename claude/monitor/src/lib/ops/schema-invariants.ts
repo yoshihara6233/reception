@@ -58,6 +58,8 @@ export const EMBED_PAIRS: EmbedPair[] = [
   { file: '../supabase/functions/jalert-poller/index.ts', from: 'bcp_settings', to: 'stores' },
   { file: 'app/alarms/[id]/page.tsx', from: 'edge_devices', to: 'recorders' },
   { file: 'app/api/cron/edge-health/route.ts', from: 'edge_devices', to: 'stores' },
+  // 警備システムの社員番号の効き目から、警備員の氏名を引く (2026-12-16・G・VMS の WBS D-2-28)
+  { file: 'lib/guard/operator.ts', from: 'guard_operator_sessions', to: 'guard_operators' },
   { file: 'app/api/baggage/sessions/[id]/detail/route.ts', from: 'inspection_clips', to: 'recorder_cameras' },
   { file: 'app/api/cron/baggage-daily/route.ts', from: 'inspection_sessions', to: 'employees' },
   { file: 'app/api/cron/baggage-daily/route.ts', from: 'inspection_settings', to: 'stores' },

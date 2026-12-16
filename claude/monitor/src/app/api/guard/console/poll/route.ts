@@ -1,0 +1,38 @@
+/**
+ * GET /api/guard/console/poll — 管制の画面の定期の問い合わせ（2 秒ごと）。
+ *
+ * 管制の画面へは、サーバから押し出さずに、画面が 2 秒ごとに取りに来る（基本設計 01-2）。
+ * ブラウザに Supabase の接続を持たせない決まりを守るためで、席の数は少ないので成り立つ。
+ * この受け口は軽く保つこと: 返すのは、席の状態・効いている警備員・件数だけ。
+ * 映像や一覧の中身は、別の受け口（社員番号が要る）へ取りに行く。
+ *
+ * 席からの合図も兼ねる（last_seen_at を 20 秒に 1 回だけ進める）。警備員の最後に操作した時刻は
+ * 進めない — 画面を開いているだけで社員番号の効き目が続かないように。
+ */
+import { NextRequest, NextResponse } from 'next/server'
+import { requireGuardStation } from '@/lib/guard/request'
+import { currentOperator } from '@/lib/guard/operator'
+
+export const dynamic = 'force-dynamic'
+
+/** 合図を DB に書く間隔（秒）。 */
+const SEEN_WRITE_SEC = 20
+
+export async function GET(req: NextRequest) {
+  const g = await requireGuardStation(req)
+  if (!g.ok) return g.res
+  const now = new Date()
+  const last = g.station.lastSeenAt ? new Date(g.station.lastSeenAt).getTime() : 0
+  if (now.getTime() - last > SEEN_WRITE_SEC * 1000) {
+    await g.svc.from('guard_stations').update({ last_seen_at: now.toISOString() }).eq('id', g.station.id)
+  }
+  const operator = await currentOperator(g.svc, g.station, { touch: false, now })
+  return NextResponse.json({
+    t: now.toISOString(),
+    armed: g.station.armedAt !== null,
+    operator: operator ? { name: operator.name, employee_no: operator.employeeNo } : null,
+    // 発報の映像・巡回は次の段で足す（件数と、変わったことを知らせる番号）
+    alarms: { unchecked: 0, checking: 0, rev: 0 },
+    patrols: { waiting: 0, rev: 0 },
+  }, { headers: { 'cache-control': 'no-store' } })
+}
