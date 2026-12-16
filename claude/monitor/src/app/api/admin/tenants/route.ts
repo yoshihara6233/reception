@@ -28,11 +28,16 @@ const Body = z.object({
   opt_patrol:  z.boolean().default(false),
   opt_alarm:   z.boolean().default(false),
   opt_baggage: z.boolean().default(false),
+  // 警備の映像の 2 つ（発報の映像・遠隔の巡回・接続仕様 §17.1）。既定 OFF。
+  opt_guard_alarm:  z.boolean().default(false),
+  opt_guard_patrol: z.boolean().default(false),
   // 数量クォータ（null/未指定=無制限）。店舗数と、各オプションを ON にできる店舗数。
   max_stores:  z.number().int().min(0).max(100000).nullable().optional(),
   max_patrol:  z.number().int().min(0).max(100000).nullable().optional(),
   max_alarm:   z.number().int().min(0).max(100000).nullable().optional(),
   max_baggage: z.number().int().min(0).max(100000).nullable().optional(),
+  max_guard_alarm:  z.number().int().min(0).max(100000).nullable().optional(),
+  max_guard_patrol: z.number().int().min(0).max(100000).nullable().optional(),
   // 月次レポート作成日（1〜28・null=既定）。
   report_day:  z.number().int().min(1).max(28).nullable().optional(),
   // 要望の受付（基本設計 §3.1）。新規は既定で受ける（DB の既定と同じ）。
@@ -64,6 +69,12 @@ export async function POST(req: NextRequest) {
     feedback_enabled: body.feedback_enabled,
   }
   if (body.slug) insert.slug = body.slug
+  // 警備の映像の 2 つは、既定と違うときだけ書く（OFF・無制限は列の既定）。列の migration より
+  // 先に配備されても、テナントの作成が「列が無い」で失敗しないようにするため。
+  if (body.opt_guard_alarm)  insert.opt_guard_alarm  = true
+  if (body.opt_guard_patrol) insert.opt_guard_patrol = true
+  if (body.max_guard_alarm  != null) insert.max_guard_alarm  = body.max_guard_alarm
+  if (body.max_guard_patrol != null) insert.max_guard_patrol = body.max_guard_patrol
 
   const { data, error } = await svc.from('tenants').insert(insert).select('id').single()
   if (error) {
@@ -80,6 +91,7 @@ export async function POST(req: NextRequest) {
     storeId:     null,
     changes:     { name: body.name, plan: body.plan, status: body.status, slug: body.slug ?? null,
                    opt_patrol: body.opt_patrol, opt_alarm: body.opt_alarm, opt_baggage: body.opt_baggage,
+                   opt_guard_alarm: body.opt_guard_alarm, opt_guard_patrol: body.opt_guard_patrol,
                    feedback_enabled: body.feedback_enabled },
   })
 

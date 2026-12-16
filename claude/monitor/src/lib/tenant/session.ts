@@ -1,6 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/server'
+import { isMissingColumn } from '@/lib/api/db-error'
 
 /**
  * リクエスト単位で 1 回だけ実行される「認証・テナント解決の素材」。
@@ -52,19 +53,29 @@ export interface TenantRow {
   opt_patrol: boolean | null
   opt_alarm: boolean | null
   opt_baggage: boolean | null
+  /** 警備の映像の 2 つ。列が無い DB では undefined（= 無効として扱う） */
+  opt_guard_alarm?: boolean | null
+  opt_guard_patrol?: boolean | null
 }
 
 /**
  * テナント 1 行。表示名（acting）とオプションフラグ（features）の両方の用途で
  * 使う列をまとめて 1 回で引く。以前は用途ごとに別クエリを投げていた。
  * service client で読むのは tenants の RLS と監視 admin の JWT tenant=NULL を回避するため。
+ *
+ * 警備の映像の列（opt_guard_*）が無い DB では 42703 になる。そのまま null を返すと、
+ * 表示名が消え、今ある 3 つのオプションが「全部 ON」に化けるので、古い列だけで読み直す。
  */
 export const getTenantRow = cache(async (tenantId: string): Promise<TenantRow | null> => {
   const svc = createSupabaseService()
-  const { data } = await svc
+  const BASE = 'id, name, opt_patrol, opt_alarm, opt_baggage'
+  let { data, error } = await svc
     .from('tenants')
-    .select('id, name, opt_patrol, opt_alarm, opt_baggage')
+    .select(`${BASE}, opt_guard_alarm, opt_guard_patrol`)
     .eq('id', tenantId)
-    .maybeSingle()
-  return (data as TenantRow | null) ?? null
+    .maybeSingle<TenantRow>()
+  if (isMissingColumn(error)) {
+    ;({ data, error } = await svc.from('tenants').select(BASE).eq('id', tenantId).maybeSingle<TenantRow>())
+  }
+  return data ?? null
 })

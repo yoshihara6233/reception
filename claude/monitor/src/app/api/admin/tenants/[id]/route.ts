@@ -27,7 +27,7 @@ import { requireAdmin } from '@/lib/admin/guard'
 import { recordAudit } from '@/lib/admin/audit'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { removeTenantAttachments } from '@/lib/feedback/attachment-store'
-import { dbErrorCode } from '@/lib/api/db-error'
+import { dbErrorCode, isMissingColumn } from '@/lib/api/db-error'
 import { hostCookieName, readHostCookie } from '@/lib/security/cookie-names'
 
 // lib/tenant/acting.ts の ACTING_TENANT_COOKIE と同じ値。あちらは server-only を
@@ -47,11 +47,16 @@ const Body = z.object({
   opt_patrol:  z.boolean().optional(),
   opt_alarm:   z.boolean().optional(),
   opt_baggage: z.boolean().optional(),
+  // 警備の映像の 2 つ（発報の映像・遠隔の巡回・接続仕様 §17.1）
+  opt_guard_alarm:  z.boolean().optional(),
+  opt_guard_patrol: z.boolean().optional(),
   // 数量クォータ（null=無制限へ戻す）。
   max_stores:  z.number().int().min(0).max(100000).nullable().optional(),
   max_patrol:  z.number().int().min(0).max(100000).nullable().optional(),
   max_alarm:   z.number().int().min(0).max(100000).nullable().optional(),
   max_baggage: z.number().int().min(0).max(100000).nullable().optional(),
+  max_guard_alarm:  z.number().int().min(0).max(100000).nullable().optional(),
+  max_guard_patrol: z.number().int().min(0).max(100000).nullable().optional(),
   report_day:  z.number().int().min(1).max(28).nullable().optional(),
   // 要望の受付（false = 入口を出さず、拠点からの要望も 409 feedback_disabled で断る）。
   feedback_enabled: z.boolean().optional(),
@@ -99,7 +104,20 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     feedbackBefore = (cur as { feedback_enabled: boolean | null }).feedback_enabled !== false
   }
 
-  const { error } = await svc.from('tenants').update(patch).eq('id', id)
+  let { error } = await svc.from('tenants').update(patch).eq('id', id)
+  if (isMissingColumn(error)) {
+    // 警備の映像の列の migration より先に配備された。画面はこの 4 つをいつも送るので、
+    // 既定 (OFF・無制限) のままなら外して書き直す (今ある項目の保存を失敗させない)。
+    // ON や上限を入れようとしているときは外さず、そのまま誤りにする (黙って捨てない)
+    const guardCols = ['opt_guard_alarm', 'opt_guard_patrol', 'max_guard_alarm', 'max_guard_patrol']
+    const sent = guardCols.filter((c) => c in patch)
+    if (sent.length > 0 && sent.every((c) => patch[c] === false || patch[c] === null)) {
+      const rest = { ...patch }
+      for (const c of sent) delete rest[c]
+      if (Object.keys(rest).length > 0) ({ error } = await svc.from('tenants').update(rest).eq('id', id))
+      else error = null
+    }
+  }
   if (error) {
     const dup = /duplicate|unique/i.test(error.message)
     return NextResponse.json({ error: dup ? 'slug_taken' : dbErrorCode(error, '/api/admin/tenants/[id]') }, { status: dup ? 409 : 500 })

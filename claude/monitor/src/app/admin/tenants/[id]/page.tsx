@@ -6,6 +6,8 @@ import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/serv
 import { TenantForm } from '../tenant-form'
 import { toFormStatus } from '@/lib/tenant/labels'
 import { TenantDelete, type TenantDeleteCounts } from '../tenant-delete'
+import { GUARD_TENANT_COLS } from '@/lib/admin/tenant-quota'
+import { isMissingColumn } from '@/lib/api/db-error'
 
 export default async function EditTenantPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -18,17 +20,32 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
   if (me?.role !== 'super_admin') notFound()
 
   const svc = createSupabaseService()
-  const { data: tenant } = await svc
+  interface TenantEditRow {
+    id: string; name: string; status: string; slug: string | null
+    opt_patrol: boolean | null; opt_alarm: boolean | null; opt_baggage: boolean | null
+    max_stores: number | null; max_patrol: number | null; max_alarm: number | null; max_baggage: number | null
+    report_day: number | null; feedback_enabled: boolean | null
+    stores: { count: number }[] | null
+    // 警備の映像の 2 つ。列が無い DB では undefined
+    opt_guard_alarm?: boolean | null; opt_guard_patrol?: boolean | null
+    max_guard_alarm?: number | null; max_guard_patrol?: number | null
+  }
+  const BASE = 'id, name, status, slug, opt_patrol, opt_alarm, opt_baggage, max_stores, max_patrol, max_alarm, max_baggage, report_day, feedback_enabled, stores(count)'
+  let { data: tenant, error } = await svc
     .from('tenants')
-    .select('id, name, status, slug, opt_patrol, opt_alarm, opt_baggage, max_stores, max_patrol, max_alarm, max_baggage, report_day, feedback_enabled, stores(count)')
+    .select(`${BASE}, ${GUARD_TENANT_COLS}`)
     .eq('id', id)
-    .single()
+    .single<TenantEditRow>()
+  if (isMissingColumn(error)) {
+    // 警備の映像の列の migration より先に配備された。古い列だけで読み直す（編集画面を 404 にしない）
+    ;({ data: tenant, error } = await svc.from('tenants').select(BASE).eq('id', id).single<TenantEditRow>())
+  }
   if (!tenant) notFound()
 
-  const storeCount = (tenant.stores as { count: number }[] | null)?.[0]?.count ?? 0
+  const storeCount = tenant.stores?.[0]?.count ?? 0
 
   // 各オプションが ON の店舗数（クォータ表示用）。
-  const countOn = async (col: 'opt_patrol' | 'opt_alarm' | 'opt_baggage') => {
+  const countOn = async (col: 'opt_patrol' | 'opt_alarm' | 'opt_baggage' | 'opt_guard_alarm' | 'opt_guard_patrol') => {
     const { count } = await svc
       .from('stores')
       .select('id', { count: 'exact', head: true })
@@ -36,8 +53,9 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
       .eq(col, true)
     return count ?? 0
   }
-  const [patrolOn, alarmOn, baggageOn] = await Promise.all([
+  const [patrolOn, alarmOn, baggageOn, guardAlarmOn, guardPatrolOn] = await Promise.all([
     countOn('opt_patrol'), countOn('opt_alarm'), countOn('opt_baggage'),
+    countOn('opt_guard_alarm'), countOn('opt_guard_patrol'),
   ])
 
   // 削除の欄は、停止 (suspended) にして保存したテナントにだけ出す (2026-10-05 の利用者の指示)。
@@ -77,14 +95,18 @@ export default async function EditTenantPage({ params }: { params: Promise<{ id:
             opt_patrol:  !!tenant.opt_patrol,
             opt_alarm:   !!tenant.opt_alarm,
             opt_baggage: !!tenant.opt_baggage,
+            opt_guard_alarm:  tenant.opt_guard_alarm === true,
+            opt_guard_patrol: tenant.opt_guard_patrol === true,
             max_stores:  (tenant.max_stores  ?? null) as number | null,
             max_patrol:  (tenant.max_patrol  ?? null) as number | null,
             max_alarm:   (tenant.max_alarm   ?? null) as number | null,
             max_baggage: (tenant.max_baggage ?? null) as number | null,
+            max_guard_alarm:  tenant.max_guard_alarm ?? null,
+            max_guard_patrol: tenant.max_guard_patrol ?? null,
             report_day:  (tenant.report_day  ?? null) as number | null,
             feedback_enabled: tenant.feedback_enabled !== false,
           }}
-          usage={{ stores: storeCount, patrol: patrolOn, alarm: alarmOn, baggage: baggageOn }}
+          usage={{ stores: storeCount, patrol: patrolOn, alarm: alarmOn, baggage: baggageOn, guard_alarm: guardAlarmOn, guard_patrol: guardPatrolOn }}
           impact={{ users: counts.users, stores: counts.stores, edges: counts.edges }}
         />
 

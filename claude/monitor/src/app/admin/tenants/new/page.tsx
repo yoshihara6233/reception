@@ -29,7 +29,9 @@ export default async function NewTenantPage() {
           initial={{
             name: '', status: 'active', slug: null,
             opt_patrol: false, opt_alarm: false, opt_baggage: false,
+            opt_guard_alarm: false, opt_guard_patrol: false,
             max_stores: null, max_patrol: null, max_alarm: null, max_baggage: null,
+            max_guard_alarm: null, max_guard_patrol: null,
             report_day: null,
             feedback_enabled: true,
           }}

@@ -16,7 +16,7 @@ import { recordAudit } from '@/lib/admin/audit'
 import { createSupabaseService } from '@/lib/supabase/server'
 import {
   getTenantQuota, getStoreCount, getOptionOnCount, exceedsStoreLimit,
-  OPTION_KEYS, OPTION_STORE_COL, type OptionKey,
+  OPTION_KEYS, OPTION_STORE_COL, FAIL_CLOSED_OPTION_KEYS, type OptionKey,
 } from '@/lib/admin/tenant-quota'
 import { dbErrorCode } from '@/lib/api/db-error'
 
@@ -33,6 +33,9 @@ const Body = z.object({
   opt_patrol:  z.boolean().optional(),
   opt_alarm:   z.boolean().optional(),
   opt_baggage: z.boolean().optional(),
+  // 警備の映像の 2 つ（接続仕様 §17.1）。契約が無ければ ON にできない（閉じる側）。
+  opt_guard_alarm:  z.boolean().optional(),
+  opt_guard_patrol: z.boolean().optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -70,6 +73,8 @@ export async function POST(req: NextRequest) {
     patrol:  !!body.opt_patrol,
     alarm:   !!body.opt_alarm,
     baggage: !!body.opt_baggage,
+    guard_alarm:  !!body.opt_guard_alarm,
+    guard_patrol: !!body.opt_guard_patrol,
   }
   for (const opt of OPTION_KEYS) {
     if (!wantOpts[opt]) continue
@@ -96,6 +101,11 @@ export async function POST(req: NextRequest) {
     [OPTION_STORE_COL.patrol]:  wantOpts.patrol,
     [OPTION_STORE_COL.alarm]:   wantOpts.alarm,
     [OPTION_STORE_COL.baggage]: wantOpts.baggage,
+  }
+  // 警備の映像の 2 つは ON のときだけ書く（OFF は列の既定）。列の migration より先に
+  // 配備されても、今ある拠点の作成が「列が無い」で失敗しないようにするため。
+  for (const opt of FAIL_CLOSED_OPTION_KEYS) {
+    if (wantOpts[opt]) insert[OPTION_STORE_COL[opt]] = true
   }
 
   const { data, error } = await svc.from('stores').insert(insert).select('id').single()

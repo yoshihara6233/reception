@@ -5,7 +5,10 @@
  * コードは `store_limit_exceeded` / `option_limit_exceeded:patrol` / `option_not_contracted:alarm`
  * のように `base:option` 形式を取り得る。
  */
-const OPT_JA: Record<string, string> = { patrol: '巡回', alarm: '発報', baggage: '手荷物検査' }
+const OPT_JA: Record<string, string> = {
+  patrol: '巡回', alarm: '発報', baggage: '手荷物検査',
+  guard_alarm: '発報の映像（警備システム）', guard_patrol: '遠隔の巡回（警備システム）',
+}
 
 export function quotaMessage(code?: string): string {
   if (!code) return ''

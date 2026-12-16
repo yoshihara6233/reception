@@ -7,28 +7,13 @@
  * (limit)は**ソフト運用**＝超過しても ON 可能で、超過時は警告表示のみ（ブロックしない）。
  * 未契約(contracted=false)のみ ON 不可（チェックボックス無効）。onCount は自店舗を
  * 除外して渡す想定（編集時は自店舗を除く）。強制/警告の本体はサーバAPI側（ここはUIガイド）。
+ *
+ * 警備の映像の 2 つ（発報の映像・遠隔の巡回）の行は、テナントが契約しているときだけ出す
+ * （行の定義と出し分けは store-options.ts）。
  */
-export interface OptAvail {
-  contracted: boolean
-  limit:      number | null
-  onCount:    number
-}
-export interface StoreOptionsAvail {
-  patrol:  OptAvail
-  alarm:   OptAvail
-  baggage: OptAvail
-}
-export interface StoreOptionState {
-  opt_patrol:  boolean
-  opt_alarm:   boolean
-  opt_baggage: boolean
-}
+import { visibleStoreOptionRows, type StoreOptionsAvail, type StoreOptionState } from './store-options'
 
-const ROWS: { key: keyof StoreOptionState; avail: keyof StoreOptionsAvail; label: string }[] = [
-  { key: 'opt_patrol',  avail: 'patrol',  label: '巡回（AI警備 / /security）' },
-  { key: 'opt_alarm',   avail: 'alarm',   label: '発報（アラーム / /alarms）' },
-  { key: 'opt_baggage', avail: 'baggage', label: '手荷物検査（/baggage）' },
-]
+export type { OptAvail, StoreOptionsAvail, StoreOptionState } from './store-options'
 
 export function StoreOptionsFieldset({
   value, avail, onChange,
@@ -47,7 +32,7 @@ export function StoreOptionsFieldset({
         <b className="text-amber-600">警告</b>を表示します（未契約の機能は ON にできません）。
       </p>
       <div className="space-y-2">
-        {ROWS.map(({ key, avail: ak, label }) => {
+        {visibleStoreOptionRows(avail).map(({ key, avail: ak, label }) => {
           const a = avail[ak]
           const checked = value[key]
           const disabled = !a.contracted && !checked         // 未契約は新規ONのみ不可

@@ -5,7 +5,8 @@ import { AdminDenied } from '@/components/admin/AdminDenied'
 import { requireAdmin } from '@/lib/admin/guard'
 import { createSupabaseServer, createSupabaseService } from '@/lib/supabase/server'
 import { resolveAdminContext } from '@/lib/tenant/acting'
-import { getStoreOptionAvailability, type StoreOptionAvailability } from '@/lib/admin/tenant-quota'
+import { getStoreOptionAvailability, GUARD_STORE_COLS, type StoreOptionAvailability } from '@/lib/admin/tenant-quota'
+import { isMissingColumn } from '@/lib/api/db-error'
 import { StoreEditForm } from './store-edit-form'
 
 export default async function StoreEdit(
@@ -20,11 +21,16 @@ export default async function StoreEdit(
     return <AdminDenied pathname="/admin/stores" />
   }
   const supa = await createSupabaseServer()
-  const { data: store } = await supa
+  const BASE = 'id, name, address, area_code, latitude, longitude, is_active, timezone, tenant_id, opt_patrol, opt_alarm, opt_baggage'
+  let { data: store, error } = await supa
     .from('stores')
-    .select('id, name, address, area_code, latitude, longitude, is_active, timezone, tenant_id, opt_patrol, opt_alarm, opt_baggage')
+    .select(`${BASE}, ${GUARD_STORE_COLS}`)
     .eq('id', id)
-    .single()
+    .single<Record<string, unknown>>()
+  if (isMissingColumn(error)) {
+    // 警備の映像の列の migration より先に配備された。古い列だけで読み直す（編集画面を 404 にしない）
+    ;({ data: store, error } = await supa.from('stores').select(BASE).eq('id', id).single<Record<string, unknown>>())
+  }
   if (!store) notFound()
 
   // オプション ON/OFF は super_admin / tenant_admin のみ操作可。availability は
@@ -38,6 +44,8 @@ export default async function StoreEdit(
         patrol:  { contracted: false, limit: null, onCount: 0 },
         alarm:   { contracted: false, limit: null, onCount: 0 },
         baggage: { contracted: false, limit: null, onCount: 0 },
+        guard_alarm:  { contracted: false, limit: null, onCount: 0 },
+        guard_patrol: { contracted: false, limit: null, onCount: 0 },
       }
 
   return (
@@ -57,6 +65,7 @@ export default async function StoreEdit(
             name: string; address: string | null; area_code: string | null;
             latitude: number | null; longitude: number | null; is_active: boolean;
             timezone: string | null; opt_patrol: boolean; opt_alarm: boolean; opt_baggage: boolean;
+            opt_guard_alarm?: boolean; opt_guard_patrol?: boolean;
           }}
           optionsAvail={optionsAvail}
           canManageOptions={canManageOptions}

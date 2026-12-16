@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Globe } from 'lucide-react'
 import { StoreOptionsFieldset, type StoreOptionsAvail, type StoreOptionState } from './StoreOptionsFieldset'
+import { storeOptionPayload } from './store-options'
 import { quotaMessage } from '@/lib/admin/quota-messages'
 
 interface FormState {
@@ -45,6 +46,7 @@ export function StoreNewForm({
   })
   const [opts, setOpts] = useState<StoreOptionState>({
     opt_patrol: false, opt_alarm: false, opt_baggage: false,
+    opt_guard_alarm: false, opt_guard_patrol: false,
   })
   const [busy, setBusy] = useState(false)
   const [err,  setErr]  = useState<string | null>(null)
@@ -75,9 +77,8 @@ export function StoreNewForm({
         longitude: form.longitude,
         timezone:  form.timezone,
         is_active: form.is_active,
-        opt_patrol:  opts.opt_patrol,
-        opt_alarm:   opts.opt_alarm,
-        opt_baggage: opts.opt_baggage,
+        // 警備の映像の 2 つは、テナントが契約しているときだけ送る（store-options.ts）
+        ...storeOptionPayload(opts, optionsAvail),
       }),
     })
     setBusy(false)

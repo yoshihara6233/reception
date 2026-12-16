@@ -26,11 +26,16 @@ export interface TenantInitial {
   opt_patrol:  boolean
   opt_alarm:   boolean
   opt_baggage: boolean
+  // 警備の映像の 2 つ（接続仕様 §17.1）
+  opt_guard_alarm:  boolean
+  opt_guard_patrol: boolean
   // 数量クォータ（null=無制限）
   max_stores:  number | null
   max_patrol:  number | null
   max_alarm:   number | null
   max_baggage: number | null
+  max_guard_alarm:  number | null
+  max_guard_patrol: number | null
   // 月次レポート作成日（1〜28・null=既定28）
   report_day:  number | null
   // 要望の受付（基本設計 §3.1・GVMS_CLOUD_SPEC §12.1）。既定は受ける
@@ -43,6 +48,8 @@ export interface TenantUsage {
   patrol:  number
   alarm:   number
   baggage: number
+  guard_alarm:  number
+  guard_patrol: number
 }
 
 const ERR_LABELS: Record<string, string> = {
@@ -87,10 +94,14 @@ export function TenantForm({ mode, id, initial, usage, impact }: {
       opt_patrol:  form.opt_patrol,
       opt_alarm:   form.opt_alarm,
       opt_baggage: form.opt_baggage,
+      opt_guard_alarm:  form.opt_guard_alarm,
+      opt_guard_patrol: form.opt_guard_patrol,
       max_stores:  form.max_stores,
       max_patrol:  form.max_patrol,
       max_alarm:   form.max_alarm,
       max_baggage: form.max_baggage,
+      max_guard_alarm:  form.max_guard_alarm,
+      max_guard_patrol: form.max_guard_patrol,
       report_day:  form.report_day,
       feedback_enabled: form.feedback_enabled,
     }
@@ -226,6 +237,22 @@ export function TenantForm({ mode, id, initial, usage, impact }: {
             max={form.max_baggage}
             onMax={(v) => setForm({ ...form, max_baggage: v })}
             usage={mode === 'edit' ? usage?.baggage : undefined}
+          />
+          <OptionRow
+            label="発報の映像（警備システム）"
+            checked={form.opt_guard_alarm}
+            onChecked={(c) => setForm({ ...form, opt_guard_alarm: c })}
+            max={form.max_guard_alarm}
+            onMax={(v) => setForm({ ...form, max_guard_alarm: v })}
+            usage={mode === 'edit' ? usage?.guard_alarm : undefined}
+          />
+          <OptionRow
+            label="遠隔の巡回（警備システム）"
+            checked={form.opt_guard_patrol}
+            onChecked={(c) => setForm({ ...form, opt_guard_patrol: c })}
+            max={form.max_guard_patrol}
+            onMax={(v) => setForm({ ...form, max_guard_patrol: v })}
+            usage={mode === 'edit' ? usage?.guard_patrol : undefined}
           />
         </div>
       </fieldset>
