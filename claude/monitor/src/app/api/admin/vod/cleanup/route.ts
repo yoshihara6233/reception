@@ -41,6 +41,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { timingSafeEqual } from 'node:crypto'
 import { requireSuperAdmin } from '@/lib/admin/guard'
+import { pruneQueue } from '@/lib/edge/command-queue'
 
 const BUCKET                = 'vod-clips'
 const SNAPSHOT_BUCKET       = 'security-snapshots'
@@ -252,6 +253,9 @@ async function runCleanup(ttlDays: number, dryRun: boolean): Promise<NextRespons
     // 診断用データなので、14 日あれば足りる。回さないと命令の数だけ増え続ける。
     const { error: ecrErr } = await admin.rpc('prune_edge_command_runs', { p_days: 14 })
     if (ecrErr) console.error('[vod/cleanup] edge_command_runs prune failed:', ecrErr.message)
+
+    // 指示の列（edge_command_queue・接続仕様 §17.5）。期限切れの待ちに印を付け、受領の記録と同じ 14 日で消す
+    await pruneQueue(admin, 14)
   }
 
   if (dryRun || rows.length === 0) {

@@ -6,6 +6,8 @@ import { NextRequest } from 'next/server'
 const h = vi.hoisted(() => ({
   row: { pending_command: null, poll_fast_until: null } as Record<string, unknown>,
   video: { command: null as unknown, active: false },
+  queued: null as unknown,
+  runs: [] as unknown[],
   missingColumn: false,
   selects: [] as string[],
 }))
@@ -16,6 +18,9 @@ vi.mock('@/lib/edge/device-auth', () => ({
 vi.mock('@/lib/video/dispatch', () => ({
   pollVideoCommand: async () => h.video,
 }))
+vi.mock('@/lib/edge/command-queue', () => ({
+  claimNextQueued: async () => h.queued,
+}))
 vi.mock('@/lib/supabase/server', () => {
   const chain: Record<string, unknown> = {}
   let cols = ''
@@ -25,7 +30,7 @@ vi.mock('@/lib/supabase/server', () => {
     h.missingColumn && cols.includes('poll_fast_until')
       ? { data: null, error: { code: '42703', message: 'column does not exist' } }
       : { data: h.row, error: null }
-  chain.insert = async () => ({ error: null })
+  chain.insert = async (row: unknown) => { h.runs.push(row); return { error: null } }
   chain.update = () => chain
   chain.then = undefined
   return { createSupabaseService: () => ({ from: () => chain }) }
@@ -39,6 +44,8 @@ const soon = () => new Date(Date.now() + 60_000).toISOString()
 beforeEach(() => {
   h.row = { pending_command: null, poll_fast_until: null }
   h.video = { command: null, active: false }
+  h.queued = null
+  h.runs = []
   h.missingColumn = false
   h.selects = []
 })
@@ -87,5 +94,31 @@ describe('X-GVMS-Poll-Interval', () => {
     expect((await get()).headers.get('x-gvms-stream-viewed')).toBe('0')
     h.row = { pending_command: null, poll_fast_until: null, stream_viewed_until: null }
     expect((await get()).headers.get('x-gvms-stream-viewed')).toBe('0')
+  })
+})
+
+// 指示の列（接続仕様 §17.5）。渡す順は 1 枠 → 列 → 遠隔視聴
+describe('指示の列', () => {
+  const queued = { action: 'guard_refresh_config', request_id: '11111111-1111-4111-8111-111111111111' }
+  it('枠が空で列に待ちがあれば、それを渡して受領を記録し、次は 1000', async () => {
+    h.queued = queued
+    const res = await get()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(queued)
+    expect(res.headers.get('x-gvms-poll-interval')).toBe('1000')
+    expect(h.runs).toEqual([{ request_id: queued.request_id, edge_id: 'edge-1', action: 'guard_refresh_config' }])
+  })
+  it('1 枠の指示が先。列の指示は次の問い合わせに回る', async () => {
+    h.row.pending_command = { action: 'start_live', request_id: 'r9', camera_id: 'c' }
+    h.queued = queued
+    expect(await (await get()).json()).toMatchObject({ action: 'start_live' })
+  })
+  it('列の指示は遠隔視聴の指示より先', async () => {
+    h.queued = queued
+    h.video = { command: { action: 'refresh_video', request_id: 'r1', session_id: 's1' }, active: true }
+    expect(await (await get()).json()).toEqual(queued)
+  })
+  it('列が空なら今までどおり遠隔視聴 → 204', async () => {
+    expect((await get()).status).toBe(204)
   })
 })
