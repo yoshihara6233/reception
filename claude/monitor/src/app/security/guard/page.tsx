@@ -19,8 +19,8 @@ export const dynamic = 'force-dynamic'
 export default async function GuardSettingsPage() {
   const ctx = await resolveAdminContext()
   const shell = (body: React.ReactNode) => (
-    <AdminShell pathname="/security/guard" section="security">
-      <PageHeader title="警備システムの設定" crumb={[{ href: '/security', label: '警備' }, { href: '/security/guard', label: '警備システムの設定' }]} />
+    <AdminShell pathname="/security/guard" section="guard">
+      <PageHeader title="警備システムの設定" crumb={[{ href: '/security/guard', label: '警備' }, { href: '/security/guard', label: '警備システムの設定' }]} />
       <div className="space-y-4 px-5 py-4">{body}</div>
     </AdminShell>
   )
@@ -29,7 +29,7 @@ export default async function GuardSettingsPage() {
   }
   if (!ctx.tenantId) {
     return (
-      <AdminShell pathname="/security/guard" section="security"><TenantGate /></AdminShell>
+      <AdminShell pathname="/security/guard" section="guard"><TenantGate /></AdminShell>
     )
   }
   const options = await getGuardOptions(createSupabaseService(), ctx.tenantId)

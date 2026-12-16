@@ -12,10 +12,13 @@ import { ServerClock } from './ServerClock'
 import { MonitorMark } from './MonitorMark'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { FeedbackEntry } from './feedback/FeedbackEntry'
-import { canOpenModule, isBaggageOnly } from '@/lib/auth/role-menu'
+import { canOpenModule, isBaggageOnly, isTenantAdminOrSuper } from '@/lib/auth/role-menu'
 
 // F25: userName / avatar はフッターの StatusBar に移動したので、ここでは表示しない。
 // プロップは互換性のためそのまま受領（残置）するが、UI には出さない。
+/** 警備システムの画面の根。PATROL のタブは /security の下ぜんぶで光るので、ここを除く。 */
+const GUARD_BASES = ['/security/guard', '/security/console']
+
 export function AppHeader({
   userName: _userName,
   onMenuClick,
@@ -82,21 +85,24 @@ export function AppHeader({
   // オプション機能フラグで出し分け。未指定(=undefined)は全表示（フェイルオープン）。
   // 巡回=/security・発報=/alarms・検査=/baggage は有料オプションのため、
   // テナントで無効なら中央タブから隠す。/stores・/bcp は基本パック＝常時表示。
-  const ALL_TABS: Array<{ href: string; label: string; base?: string }> = [
+  const ALL_TABS: Array<{ href: string; label: string; base?: string; except?: string[] }> = [
     { href: '/stores',   label: t.nav.monitor  },
     { href: '/bcp',      label: t.nav.bcp      },
     // PATROL の着地は巡回レポート（利用頻度が最も高い）。ハイライトは /security 配下全体。
     ...(features?.patrol !== false
-      ? [{ href: '/security/reports', label: t.nav.security, base: '/security' }] : []),
-    // 警備システム（発報の映像・遠隔の巡回）だけを契約したテナントにも、警備の入口を出す。
-    // 巡回（AI 警備）も契約していれば、上の 1 つにまとまる（警備システムの設定は、その中から開く）
-    ...(features?.patrol === false && (features?.guardAlarm === true || features?.guardPatrol === true)
-      ? [{ href: '/security/guard', label: t.nav.security, base: '/security' }] : []),
+      // 警備システムの画面も /security の下にあるが、タブは別（下の「警備」）なので、そこでは光らせない
+      ? [{ href: '/security/reports', label: t.nav.security, base: '/security', except: GUARD_BASES }] : []),
     ...(features?.alarm !== false
       ? [{ href: '/alarms', label: 'ALARM' }] : []),
     // 手荷物検査モジュール（M4）。ラベルは ALARM と同様に固定表記。
     ...(features?.baggage !== false
       ? [{ href: '/baggage', label: '検査' }] : []),
+    // 警備システム（発報の映像・遠隔の巡回・接続仕様 §17）。PATROL（AI 警備）とは別の製品なので、
+    // タブも独立させる（2026-12-17 発注者の指示）。契約したテナントの管理者にだけ出す —
+    // 画面はテナントの管理者だけが使えるので、ほかの役割に出すと「押すと断られる入口」になる。
+    // 着地は、日々見る「発報の映像の記録」。発報の映像を契約していなければ設定の画面。
+    ...((features?.guardAlarm === true || features?.guardPatrol === true) && isTenantAdminOrSuper(role)
+      ? [{ href: features?.guardAlarm === true ? '/security/guard/alarms' : '/security/guard', label: '警備', base: '/security/guard' }] : []),
     // 死活監視 (/infra) は 2026-09-30 に廃止 (G・VMS の拠点の状態は /admin/fleet の拠点稼働で見る)。
     // F23: /logs タブは削除（マスタ内の監査ログと重複していたため）
     // F24: /admin（設定）は中央タブから外し、右側のアイコンに移動
@@ -169,7 +175,8 @@ export function AppHeader({
       <nav aria-label="モジュール" className="hidden flex-shrink-0 gap-1 text-xs md:flex">
         {TABS.map((tab) => {
           const base   = tab.base ?? tab.href
-          const active = pathname === base || pathname.startsWith(base + '/')
+          const active = (pathname === base || pathname.startsWith(base + '/'))
+            && !(tab.except ?? []).some((x) => pathname === x || pathname.startsWith(x + '/'))
           // 未完了の発報がある時、ALARM タブは赤字で注意喚起（active/inactive とも赤を優先）。
           const alarmOpen = tab.href === '/alarms' && openAlarms > 0
           const cls = active

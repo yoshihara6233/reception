@@ -19,8 +19,8 @@ const PATH = '/security/guard/alarms'
 export default async function GuardAlarmRecordsPage() {
   const ctx = await resolveAdminContext()
   const shell = (body: React.ReactNode) => (
-    <AdminShell pathname={PATH} section="security">
-      <PageHeader title="発報の映像の記録" crumb={[{ href: '/security', label: '警備' }, { href: '/security/guard', label: '警備システムの設定' }, { href: PATH, label: '発報の映像の記録' }]} />
+    <AdminShell pathname={PATH} section="guard">
+      <PageHeader title="発報の映像の記録" crumb={[{ href: '/security/guard', label: '警備' }, { href: PATH, label: '発報の映像の記録' }]} />
       <div className="space-y-4 px-5 py-4">{body}</div>
     </AdminShell>
   )
@@ -28,7 +28,7 @@ export default async function GuardAlarmRecordsPage() {
     <p className="rounded-md border border-ge-line bg-white px-4 py-3 text-sm text-ge-ink-3 dark:border-gedline dark:bg-gedbg2 dark:text-gedink2">{text}</p>
   )
   if (!isTenantAdminOrSuper(ctx.role)) return shell(note('この画面は、テナントの管理者だけが使えます。'))
-  if (!ctx.tenantId) return <AdminShell pathname={PATH} section="security"><TenantGate /></AdminShell>
+  if (!ctx.tenantId) return <AdminShell pathname={PATH} section="guard"><TenantGate /></AdminShell>
   const options = await getGuardOptions(createSupabaseService(), ctx.tenantId)
   if (!options.alarm) return shell(note('「発報の映像」のオプションは、このテナントでは開いていません。'))
   return shell(<AlarmRecordsClient />)
