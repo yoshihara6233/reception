@@ -242,6 +242,23 @@ describe('店舗の行（ASVS 8.2.3）', () => {
     expect(await asUser('super',
       `update public.stores set opt_baggage = true where id = '${S_A1}'`)).toBe(1)
   })
+
+  // 警備の映像の 2 つ (opt_guard_alarm・opt_guard_patrol・20261216130000_guard_options.sql)。
+  // テナント A は、列の既定 (false) のまま = 契約なし。
+  it('警備の映像の 2 つも同じ規則で守る（契約が無ければ ON にできない・契約すればできる・運営はできる）', async () => {
+    expect(await asUser('adminA',
+      `update public.stores set opt_guard_alarm = true where id = '${S_A1}'`)).toBe('denied')
+    expect(await asUser('adminA',
+      `insert into public.stores(tenant_id, name, opt_guard_patrol) values ('${T_A}', 'A-new', true)`)).toBe('denied')
+    expect(await asUser('super',
+      `update public.stores set opt_guard_alarm = true where id = '${S_A1}'`)).toBe(1)
+    // 発報の映像だけ契約する → その 1 つだけ ON にできる
+    await client.query(`update public.tenants set opt_guard_alarm = true where id = $1`, [T_A])
+    expect(await asUser('adminA',
+      `update public.stores set opt_guard_alarm = true where id = '${S_A1}'`)).toBe(1)
+    expect(await asUser('adminA',
+      `update public.stores set opt_guard_patrol = true where id = '${S_A1}'`)).toBe('denied')
+  })
 })
 
 describe('start_live_session（ASVS 8.3.1・8.4.1）', () => {

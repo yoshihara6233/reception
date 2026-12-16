@@ -13,10 +13,10 @@ import { requireAdmin } from '@/lib/admin/guard'
 import { createSupabaseService } from '@/lib/supabase/server'
 import {
   getTenantQuota, getOptionOnCount, exceedsStoreLimit,
-  OPTION_KEYS, OPTION_STORE_COL, type OptionKey,
+  OPTION_KEYS, OPTION_STORE_COL, GUARD_STORE_COLS, isFailClosedOption, type OptionKey,
 } from '@/lib/admin/tenant-quota'
 import { recordAudit } from '@/lib/admin/audit'
-import { dbErrorCode } from '@/lib/api/db-error'
+import { dbErrorCode, isMissingColumn } from '@/lib/api/db-error'
 
 const Body = z.object({
   name:       z.string().min(1).max(160).optional(),
@@ -29,6 +29,8 @@ const Body = z.object({
   opt_patrol:  z.boolean().optional(),
   opt_alarm:   z.boolean().optional(),
   opt_baggage: z.boolean().optional(),
+  opt_guard_alarm:  z.boolean().optional(),
+  opt_guard_patrol: z.boolean().optional(),
 })
 
 export async function PUT(
@@ -60,11 +62,18 @@ export async function PUT(
       const svc = createSupabaseService()
       // 今の状態は利用者の権限 (RLS) で引く。service role で引くと、他テナントの拠点の有無と
       // 契約の有無が応答 (404・409) から分かってしまう (2026-11-13・見直しの続き)。
-      const { data: cur, error: curErr } = await guard.supa
+      const BASE = 'tenant_id, opt_patrol, opt_alarm, opt_baggage'
+      let { data: cur, error: curErr } = await guard.supa
         .from('stores')
-        .select('tenant_id, opt_patrol, opt_alarm, opt_baggage')
+        .select(`${BASE}, ${GUARD_STORE_COLS}`)
         .eq('id', id)
-        .single()
+        .single<Record<string, unknown>>()
+      if (isMissingColumn(curErr)) {
+        // 警備の映像の列の migration より先に配備された。古い列だけで読み直す
+        // （そのままだと、今ある 3 つのオプションの保存まで store_not_found になる）
+        ;({ data: cur, error: curErr } = await guard.supa
+          .from('stores').select(BASE).eq('id', id).single<Record<string, unknown>>())
+      }
       if (curErr || !cur) return NextResponse.json({ error: 'store_not_found' }, { status: 404 })
       const tenantId = cur.tenant_id as string | null
       if (!tenantId) return NextResponse.json({ error: 'tenant_required' }, { status: 400 })
@@ -75,6 +84,8 @@ export async function PUT(
         const next = parsed.data[col]
         if (next === undefined) continue
         const prev = !!cur[col]
+        // 警備の映像の 2 つは、変わらないなら書かない（列が無い DB で、OFF のままの保存を失敗させない）
+        if (isFailClosedOption(opt) && next === prev) { delete patch[col]; continue }
         if (next && !prev) {
           // OFF → ON: 契約はハード必須。上限超過は警告（自店舗は除外して数える）。
           if (!contract[opt]) {

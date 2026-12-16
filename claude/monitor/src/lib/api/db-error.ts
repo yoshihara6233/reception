@@ -13,3 +13,11 @@ export function dbErrorCode(err: { message?: string; code?: string } | null | un
   console.error(`[api] ${where} の DB の操作に失敗しました`, { code: err?.code, message: err?.message?.slice(0, 500) })
   return DB_ERROR
 }
+
+/**
+ * 列が無いという誤りか (migration より先に配備されたときの見分け)。
+ * 読み取りは Postgres の 42703、書き込みは PostgREST の PGRST204 (スキーマの控えに列が無い) で返る。
+ */
+export function isMissingColumn(err: { code?: string } | null | undefined): boolean {
+  return err?.code === '42703' || err?.code === 'PGRST204'
+}
