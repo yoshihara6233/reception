@@ -162,7 +162,7 @@ export interface Msg {
     intro: string
     crumb: string
   }
-  navTitle: { admin: string; security: string; bcp: string }
+  navTitle: { admin: string; security: string; bcp: string; guard: string }
   // ── F22: common UI atoms ──
   common: { open: string; notGenerated: string; dash: string }
   // ── F22: /security/reports ──
@@ -523,7 +523,7 @@ const ja: Msg = {
     intro: 'BCP（事業継続計画）ページで使用される用語の解説です。',
     crumb: '用語説明',
   },
-  navTitle: { admin: '設定', security: 'PATROL', bcp: 'BCP' },
+  navTitle: { admin: '設定', security: 'PATROL', bcp: 'BCP', guard: '警備' },
   common: { open: '開く', notGenerated: '未生成', dash: '—' },
   securityReports: {
     title: '巡回レポート',
@@ -874,7 +874,7 @@ const en: Msg = {
     intro: 'Terminology used on the BCP (Business Continuity Plan) pages.',
     crumb: 'Glossary',
   },
-  navTitle: { admin: 'Settings', security: 'PATROL', bcp: 'BCP' },
+  navTitle: { admin: 'Settings', security: 'PATROL', bcp: 'BCP', guard: 'Guard' },
   common: { open: 'Open', notGenerated: 'Not generated', dash: '—' },
   securityReports: {
     title: 'Patrol Reports',
@@ -1225,7 +1225,7 @@ const zh: Msg = {
     intro: '业务连续性计划 (BCP) 页面中使用的术语解释。',
     crumb: '术语说明',
   },
-  navTitle: { admin: '设置', security: 'PATROL', bcp: 'BCP' },
+  navTitle: { admin: '设置', security: 'PATROL', bcp: 'BCP', guard: '警备' },
   common: { open: '打开', notGenerated: '未生成', dash: '—' },
   securityReports: {
     title: '巡逻报告',
@@ -1576,7 +1576,7 @@ const ko: Msg = {
     intro: 'BCP(사업 연속성 계획) 페이지에서 사용되는 용어 해설입니다.',
     crumb: '용어 설명',
   },
-  navTitle: { admin: '설정', security: 'PATROL', bcp: 'BCP' },
+  navTitle: { admin: '설정', security: 'PATROL', bcp: 'BCP', guard: '경비' },
   common: { open: '열기', notGenerated: '미생성', dash: '—' },
   securityReports: {
     title: '순찰 보고서',

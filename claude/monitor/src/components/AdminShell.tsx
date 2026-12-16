@@ -23,7 +23,7 @@ import type { Msg } from '@/lib/i18n/messages'
 import { readHostCookie } from '@/lib/security/cookie-names'
 import { filterNavForRole } from '@/lib/auth/role-menu'
 
-export type AdminSection = 'admin' | 'security' | 'bcp'
+export type AdminSection = 'admin' | 'security' | 'bcp' | 'guard'
 
 // F22: factory helpers — return translated nav for a given section. Pages
 // can pass `section="bcp"` to AdminShell and let it build the nav, or
@@ -88,7 +88,7 @@ export function getAdminNav(t: Msg, opts?: { isSuper?: boolean; baggage?: boolea
   }
   return items
 }
-export function getSecurityNav(t: Msg, opts?: { patrol?: boolean; guardAlarm?: boolean; guardPatrol?: boolean }): NavItem[] {
+export function getSecurityNav(t: Msg, opts?: { patrol?: boolean }): NavItem[] {
   const items: NavItem[] = []
   // 巡回（AI 警備）。契約していないテナントには出さない（警備システムだけを契約したテナント）
   if (opts?.patrol !== false) {
@@ -99,11 +99,18 @@ export function getSecurityNav(t: Msg, opts?: { patrol?: boolean; guardAlarm?: b
       { href: '/security/glossary', label: t.securityNav.glossary, icon: '?' },
     )
   }
-  // 警備システム（オプション・接続仕様 §17）。契約したテナントにだけ出す。
-  // 契約していないテナントの画面は、この 2 行を足す前とまったく同じにする
+  return items
+}
+/**
+ * 警備システム（オプション・接続仕様 §17）の左メニュー。上のタブ「警備」の中身。
+ * 以前は PATROL のメニューの末尾に混ぜていたが、別の製品なので分けた（2026-12-17 発注者の指示）。
+ * 日々見る記録を上に、設定を下に置く。
+ */
+export function getGuardNav(opts?: { guardAlarm?: boolean; guardPatrol?: boolean }): NavItem[] {
+  const items: NavItem[] = []
+  if (opts?.guardAlarm === true) items.push({ href: '/security/guard/alarms', label: '発報の映像の記録', icon: '☰' })
   if (opts?.guardAlarm === true || opts?.guardPatrol === true) {
     items.push({ href: '/security/guard', label: '警備システムの設定', icon: '⚙', exact: true })
-    if (opts?.guardAlarm === true) items.push({ href: '/security/guard/alarms', label: '発報の映像の記録', icon: '☰' })
   }
   return items
 }
@@ -214,7 +221,8 @@ export async function AdminShell({
   let effectiveNav: NavItem[] =
     nav
       ?? (section === 'admin'    ? getAdminNav(t!, { isSuper: ctx.isSuper, baggage: features.baggage, feedback: feedbackEntry, feedbackUntouched, feedbackUnseen })
-        : section === 'security' ? getSecurityNav(t!, { patrol: features.patrol, guardAlarm: features.guardAlarm, guardPatrol: features.guardPatrol })
+        : section === 'security' ? getSecurityNav(t!, { patrol: features.patrol })
+        : section === 'guard'    ? getGuardNav({ guardAlarm: features.guardAlarm, guardPatrol: features.guardPatrol })
         : section === 'bcp'      ? getBcpNav(t!)
         : ADMIN_NAV)
   // 手荷物検査がオプション無効なら「手荷物検査設定」を隠す（nav 明示指定の経路も含めて保険）。
