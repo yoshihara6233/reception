@@ -1,5 +1,5 @@
 /**
- * /security/guard — 警備システムの設定（管制の席・警備員・社員番号の効き目・席を使える回線）。
+ * /security/guard — 警備システムの設定（管制の席・警備員・社員番号の効き目・席を使える回線・発報の入力）。
  *
  * テナントの管理者と運営（操作中テナント）だけ。オプションが閉じているテナントには、その旨だけを出す。
  * 中身の読み書きは /api/admin/guard/*（サーバの鍵 + requireGuardAdmin）で行う。
@@ -12,6 +12,7 @@ import { resolveAdminContext } from '@/lib/tenant/acting'
 import { isTenantAdminOrSuper } from '@/lib/auth/role-menu'
 import { getGuardOptions, guardEnabled } from '@/lib/guard/options'
 import { GuardSettingsClient } from './GuardSettingsClient'
+import { AlarmInputsSection } from './AlarmInputsSection'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,7 +36,10 @@ export default async function GuardSettingsPage() {
   if (!guardEnabled(options)) {
     return shell(<Note>警備システムのオプション（発報の映像・遠隔の巡回）は、このテナントでは開いていません。</Note>)
   }
-  return shell(<GuardSettingsClient options={options} />)
+  return shell(<>
+    <GuardSettingsClient options={options} />
+    {options.alarm && <AlarmInputsSection />}
+  </>)
 }
 
 function Note({ children }: { children: React.ReactNode }) {

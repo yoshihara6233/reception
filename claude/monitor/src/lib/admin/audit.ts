@@ -20,7 +20,7 @@ export interface AuditEntry {
              | 'feedback_item' | 'feedback_topic'
              | 'os_update_file'
              | 'license'
-             | 'guard_station' | 'guard_operator' | 'guard_settings'
+             | 'guard_station' | 'guard_operator' | 'guard_settings' | 'guard_alarm_input'
   targetId:    string | null
   storeId:     string | null          // RLS スコープ用
   changes?:    Record<string, unknown>
