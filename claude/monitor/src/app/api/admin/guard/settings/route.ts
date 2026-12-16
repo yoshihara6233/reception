@@ -1,5 +1,5 @@
 /**
- * 警備システムの設定（社員番号の効き目の時間・席を使える接続元・発報の静止画を持つ日数）。
+ * 警備システムの設定（社員番号の効き目の時間・席を使える接続元・発報と巡回の静止画を持つ日数）。
  * テナントの管理者と運営（操作中テナント）だけ。
  */
 import { NextRequest, NextResponse } from 'next/server'
@@ -26,7 +26,7 @@ export async function GET() {
 const Body = z.object({
   operator_idle_min: z.number().int().min(1).max(120).optional(),
   station_ip_allow: z.array(z.string().trim().max(45)).max(20).optional(),
-  // 発報の前後の静止画を持つ日数
+  // 発報の前後の静止画と、巡回の静止画を持つ日数
   alarm_retention_days: z.number().int().min(30).max(400).optional(),
 }).refine((b) => b.operator_idle_min !== undefined || b.station_ip_allow !== undefined || b.alarm_retention_days !== undefined)
 

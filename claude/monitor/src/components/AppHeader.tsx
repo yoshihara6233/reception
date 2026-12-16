@@ -100,9 +100,9 @@ export function AppHeader({
     // 警備システム（発報の映像・遠隔の巡回・接続仕様 §17）。PATROL（AI 警備）とは別の製品なので、
     // タブも独立させる（2026-12-17 発注者の指示）。契約したテナントの管理者にだけ出す —
     // 画面はテナントの管理者だけが使えるので、ほかの役割に出すと「押すと断られる入口」になる。
-    // 着地は、日々見る「発報の映像の記録」。発報の映像を契約していなければ設定の画面。
+    // 着地は、日々見る「発報の映像の記録」。発報の映像を契約していなければ「巡回の記録」。
     ...((features?.guardAlarm === true || features?.guardPatrol === true) && isTenantAdminOrSuper(role)
-      ? [{ href: features?.guardAlarm === true ? '/security/guard/alarms' : '/security/guard', label: '警備', base: '/security/guard' }] : []),
+      ? [{ href: features?.guardAlarm === true ? '/security/guard/alarms' : '/security/guard/patrols', label: '警備', base: '/security/guard' }] : []),
     // 死活監視 (/infra) は 2026-09-30 に廃止 (G・VMS の拠点の状態は /admin/fleet の拠点稼働で見る)。
     // F23: /logs タブは削除（マスタ内の監査ログと重複していたため）
     // F24: /admin（設定）は中央タブから外し、右側のアイコンに移動
