@@ -22,7 +22,7 @@ interface Detail {
     late: boolean; frames_done: boolean; pre_sec: number; post_sec: number; interval_ms: number
     status: 'unchecked' | 'checking' | 'closed'; checking_by_name: string | null
   }
-  cameras: Array<{ id: string; name: string }>
+  cameras: Array<{ id: string; name: string; ptz?: string[] }>
   frames: Array<{ camera_id: string; offset_ms: number; captured_at: string | null; url: string }>
 }
 
@@ -88,6 +88,7 @@ export function AlarmDialog({ id, onClose, onOperatorLost }: { id: string; onClo
   const [urls, setUrls] = useState<Record<string, string>>({})
   // ライブか録画を映しているカメラ（1 度に 1 台。同時視聴の本数を食いすぎないため）
   const [video, setVideo] = useState<{ cameraId: string; kind: GuardVideoKind } | null>(null)
+  const [ptzMsg, setPtzMsg] = useState<string | null>(null)
 
   const load = useCallback(async (auto = false): Promise<Detail | null> => {
     try {
@@ -151,6 +152,21 @@ export function AlarmDialog({ id, onClose, onOperatorLost }: { id: string; onClo
     }
   }
 
+  // 向きを変える。指示を出すだけで、回り終わるのは待たない（ライブの映像で確かめる）
+  const turn = async (cameraId: string, preset: string) => {
+    setPtzMsg(null)
+    try {
+      const r = await fetch(`/api/guard/console/alarms/${id}/ptz`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ camera_id: cameraId, preset }) })
+      if (r.status === 403 && ((await r.json().catch(() => ({}))) as { error?: string }).error === 'operator_required') { onOperatorLost(); return }
+      setPtzMsg(r.ok ? `プリセット ${preset} へ回す指示を出しました。回り終わるまで、数秒かかります。`
+        : r.status === 429 ? '向きを変える操作が続いたため、しばらく受け付けません。1 分ほど待ってください。'
+        : r.status === 409 ? 'この施設の G・VMS は、向きを変える指示に対応していません。'
+        : '向きを変えられませんでした。この発報がもう確認済みか、設定が変わっています。')
+    } catch {
+      setPtzMsg('向きを変える指示を送れませんでした。回線を確かめてください。')
+    }
+  }
+
   const a = detail?.alarm
   const got = detail ? detail.frames.length : 0
   const want = detail ? offsets.length * detail.cameras.length : 0
@@ -203,12 +219,23 @@ export function AlarmDialog({ id, onClose, onOperatorLost }: { id: string; onClo
                             })}
                           </span>
                         )}
+                        {/* 向きを変えるボタンは、ライブを映している間だけ出す（結果を目で確かめられるように） */}
+                        {a && a.status !== 'closed' && video?.cameraId === c.id && video.kind === 'hls_live' && (c.ptz?.length ?? 0) > 0 && (
+                          <span className="flex flex-wrap items-center gap-1" role="group" aria-label={`${c.name || 'カメラ'} の向き`}>
+                            <span>向き</span>
+                            {c.ptz!.map((p) => (
+                              <button key={p} type="button" onClick={() => void turn(c.id, p)}
+                                className="rounded border border-ge-line px-2 py-0.5 font-ge-mono dark:border-gedline">{p}</button>
+                            ))}
+                          </span>
+                        )}
                       </figcaption>
                     </figure>
                   )
                 })}
               </div>
 
+              {ptzMsg && <p className="mt-2 text-xs text-ge-ink-3 dark:text-gedink2" role="status">{ptzMsg}</p>}
               <div className="mt-3 flex flex-wrap items-center gap-1" role="group" aria-label="静止画の時刻">
                 {offsets.map((ms) => {
                   const any = detail.cameras.some((c) => have.has(`${c.id}/${ms}`))

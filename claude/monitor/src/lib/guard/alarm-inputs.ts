@@ -7,13 +7,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { enqueueEdgeCommand } from '@/lib/edge/command-queue'
+import { normalizePtz, PtzField, type PtzMap } from './ptz'
 import { ALARM_KINDS, ALARM_SOURCES, MAX_SITE_CAMERAS, MAX_SITE_INPUTS, validSourceKey, type AlarmSource } from './alarms'
 
-export const INPUT_COLS = 'id, store_id, name, source, source_key, kind, camera_ids, pre_sec, post_sec, interval_ms, enabled, created_at, updated_at'
+export const INPUT_COLS = 'id, store_id, name, source, source_key, kind, camera_ids, pre_sec, post_sec, interval_ms, enabled, ptz, created_at, updated_at'
 
 export interface AlarmInputRow {
   id: string; store_id: string; name: string; source: AlarmSource; source_key: string; kind: string
   camera_ids: string[]; pre_sec: number; post_sec: number; interval_ms: number; enabled: boolean
+  ptz?: PtzMap
 }
 
 export const InputFields = z.object({
@@ -26,6 +28,8 @@ export const InputFields = z.object({
   post_sec: z.number().int().min(0).max(60),
   interval_ms: z.number().int().min(1000).max(5000).refine((n) => n % 1000 === 0),
   enabled: z.boolean(),
+  // カメラごとの、席が回してよいプリセットと戻す先（省けば、回せるカメラなし）
+  ptz: PtzField.default({}),
 })
 export type InputFieldsT = z.infer<typeof InputFields>
 
@@ -59,6 +63,7 @@ export function checkInput(f: InputFieldsT, cameras: SiteCamera[], others: Alarm
   if (!validSourceKey(f.source, f.source_key)) return 'invalid_source_key'
   const known = new Set(cameras.map((c) => c.id))
   if (f.camera_ids.some((id) => !known.has(id))) return 'unknown_camera'
+  if (normalizePtz(f.ptz, f.camera_ids) === null) return 'invalid_ptz'
   if (f.source === 'camera') {
     const ch = Number(f.source_key.split('/')[0])
     if (!cameras.some((c) => c.channel === ch)) return 'unknown_camera'
