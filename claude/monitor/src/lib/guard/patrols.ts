@@ -107,6 +107,22 @@ export function normalizeChecks(checks: readonly string[]): string[] | null {
   return out
 }
 
+/** 見る場所の枠。絵の左上を (0, 0)・右下を (1, 1) とした割合。 */
+export interface PatrolRegion { x: number; y: number; w: number; h: number }
+/** 枠の一辺の下限（これより小さい枠は、押し間違いとして受けない）。 */
+export const MIN_REGION_SIDE = 0.02
+
+/** 枠を検査して整える（小数 4 桁）。絵からはみ出す・小さすぎる・形の合わないものは null。 */
+export function normalizeRegion(r: unknown): PatrolRegion | null {
+  if (!r || typeof r !== 'object') return null
+  const o = r as Record<string, unknown>
+  const v = [o.x, o.y, o.w, o.h]
+  if (!v.every((n) => typeof n === 'number' && Number.isFinite(n))) return null
+  const [x, y, w, h] = (v as number[]).map((n) => Math.round(n * 10_000) / 10_000)
+  if (x < 0 || y < 0 || w < MIN_REGION_SIDE || h < MIN_REGION_SIDE || x + w > 1.0001 || y + h > 1.0001) return null
+  return { x, y, w, h }
+}
+
 /** 静止画の置き場のキー。テナントを頭に置く（発報の静止画と同じ決まり）。 */
 export function shotPath(tenantId: string, runId: string, pointId: string): string {
   return `${tenantId}/patrols/${runId}/${pointId}.jpg`
@@ -135,10 +151,10 @@ export async function guardPatrolSite(svc: SupabaseClient, storeId: string): Pro
   }
 }
 
-export const POINT_COLS = 'id, store_id, name, camera_id, ptz_preset, checks, sort, enabled'
+export const POINT_COLS = 'id, store_id, name, camera_id, ptz_preset, checks, sort, enabled, region'
 export interface PointRow {
   id: string; store_id: string; name: string; camera_id: string; ptz_preset: string | null
-  checks: string[]; sort: number; enabled: boolean
+  checks: string[]; sort: number; enabled: boolean; region: PatrolRegion | null
 }
 
 export type StartError = 'no_points' | 'no_edge' | 'busy' | 'slot_taken' | 'db_error'
@@ -184,6 +200,7 @@ export async function startPatrolRun(
   const { error: sErr } = await svc.from('guard_patrol_shots').insert(points.map((p, i) => ({
     run_id: runId, point_id: p.id, tenant_id: site.tenantId, point_name: p.name, camera_id: p.camera_id,
     ptz_preset: p.ptz_preset, checks: p.checks ?? [], sort: i, storage_path: shotPath(site.tenantId, runId, p.id),
+    region: normalizeRegion(p.region),
   })))
   const sent = sErr ? { error: 'db_error' } : await enqueueEdgeCommand(svc, edge.id, 'guard_patrol_capture', {
     run_id: runId,

@@ -7,7 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AuthedStation } from './station'
 import { stationCoversStore } from './station'
 import { FRAME_URL_TTL_SEC, GUARD_FRAMES_BUCKET } from './alarms'
-import { periodOf, type PatrolFinding, type PatrolPeriod } from './patrols'
+import { normalizeRegion, periodOf, type PatrolFinding, type PatrolPeriod, type PatrolRegion } from './patrols'
 
 /** 2 秒ごとの問い合わせで返す、確認待ちの巡回の上限。 */
 export const OPEN_PATROLS_LIMIT = 20
@@ -88,19 +88,22 @@ export interface ShotOut {
   /** 並べて見る基本画像（撮った時間帯のもの。無ければもう一方）と、その時間帯 */
   baseline_url: string | null
   baseline_period: PatrolPeriod | null
+  /** 見る場所の枠（撮ったときの写し。無ければ null） */
+  region: PatrolRegion | null
 }
 
 type ShotRow = {
   point_id: string; point_name: string; camera_id: string; ptz_preset: string | null; checks: unknown; sort: number
   storage_path: string; status: 'pending' | 'completed' | 'failed'; reason: string | null; captured_at: string | null
   finding: PatrolFinding | null; answers: unknown; finding_note: string | null; checked_by: string | null; checked_at: string | null
+  region: unknown
 }
 
 /** 巡回 1 回のポイントごとの行に、静止画と基本画像の短い期限の番地を付けて返す（並びは撮った順）。 */
 export async function patrolShots(svc: SupabaseClient, run: PatrolRun): Promise<ShotOut[]> {
   const { data } = await svc
     .from('guard_patrol_shots')
-    .select('point_id, point_name, camera_id, ptz_preset, checks, sort, storage_path, status, reason, captured_at, finding, answers, finding_note, checked_by, checked_at')
+    .select('point_id, point_name, camera_id, ptz_preset, checks, sort, storage_path, status, reason, captured_at, finding, answers, finding_note, checked_by, checked_at, region')
     .eq('run_id', run.id)
     .order('sort', { ascending: true })
   const rows = (data ?? []) as unknown as ShotRow[]
@@ -148,11 +151,12 @@ export async function patrolShots(svc: SupabaseClient, run: PatrolRun): Promise<
       url: r.status === 'completed' && !purged ? (url.get(r.storage_path) ?? null) : null,
       baseline_url: b ? (url.get(b.path) ?? null) : null,
       baseline_period: b?.period ?? null,
+      region: normalizeRegion(r.region),
     }
   })
 }
 
-export type PatrolAccessAction = 'patrol_view' | 'patrol_check' | 'patrol_close'
+export type PatrolAccessAction = 'patrol_view' | 'patrol_check' | 'patrol_close' | 'patrol_export'
 
 /**
  * 巡回を見た・確認した記録を書く。失敗しても操作は止めない。

@@ -2,10 +2,12 @@
 
 /**
  * 巡回の記録の一覧。施設・状態・期間で絞り、1 件を開くと、ポイントごとの静止画・基本画像・所見が出る。
- * 撮れた 1 枚を、そのポイントの基本画像（昼・夜）として登録できる。
+ * 撮れた 1 枚を、そのポイントの基本画像（昼・夜）として登録できる。見る場所の枠も、ここで絵の上に描く。
+ * 巡回 1 回ごとに、巡回レポート（PDF）を書き出せる。
  * 読み出しは /api/admin/guard/patrol-runs。静止画は 1 件を開いたときだけ読む（開いたことは記録される）。
  */
 import { useCallback, useEffect, useState } from 'react'
+import { PatrolPicture, type Region } from '../PatrolPicture'
 
 interface Store { id: string; name: string }
 interface Run {
@@ -16,7 +18,7 @@ interface Run {
 interface Shot {
   point_id: string; point_name: string; status: string; reason: string | null; captured_at: string | null
   finding: string | null; finding_note: string | null; checked_by_name: string | null
-  url: string | null; baseline_url: string | null; baseline_period: 'day' | 'night' | null
+  url: string | null; baseline_url: string | null; baseline_period: 'day' | 'night' | null; region: Region | null
 }
 
 const STATUS: Record<string, string> = { capturing: '撮影中', waiting: '確認待ち', checking: '確認中', closed: '確認済み', failed: '撮れなかった' }
@@ -30,7 +32,6 @@ const btn = 'rounded border border-ge-line px-3 py-1.5 text-sm text-ge-ink disab
 const th = 'border-b border-ge-line bg-ge-paper px-3 py-2 text-left text-xs font-medium text-ge-ink-3 dark:border-gedline dark:bg-gedbg3 dark:text-gedink2'
 const td = 'border-b border-ge-line px-3 py-2 text-sm align-top dark:border-gedline'
 const dim = 'text-xs text-ge-ink-3 dark:text-gedink2'
-const frame = 'flex aspect-video items-center justify-center overflow-hidden rounded bg-[#0E1013]'
 
 const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('ja-JP', { hour12: false }) : '')
 const dayEdge = (d: string, end: boolean) => (d ? new Date(`${d}T${end ? '23:59:59' : '00:00:00'}`).toISOString() : '')
@@ -47,6 +48,8 @@ export function PatrolRecordsClient() {
   const [busy, setBusy] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const [shots, setShots] = useState<Shot[] | null>(null)
+  // 枠を描いている途中のポイント
+  const [drawing, setDrawing] = useState<string | null>(null)
 
   const load = useCallback(async (before: string | null) => {
     setBusy(true)
@@ -77,7 +80,7 @@ export function PatrolRecordsClient() {
   }, [load])
 
   const openRun = useCallback(async (id: string) => {
-    setOpenId(id); setShots(null)
+    setOpenId(id); setShots(null); setDrawing(null)
     try {
       const r = await fetch(`/api/admin/guard/patrol-runs/${id}`, { cache: 'no-store' })
       if (!r.ok) { setMsg('巡回の中身を読み出せませんでした。'); setOpenId(null); return }
@@ -101,6 +104,24 @@ export function PatrolRecordsClient() {
       if (r.ok) void openRun(openId)
     } catch {
       setMsg('基本画像を登録できませんでした。回線を確かめてください。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const setRegion = async (s: Shot, region: Region | null) => {
+    if (!openId) return
+    setBusy(true)
+    try {
+      const r = await fetch(`/api/admin/guard/patrol-points/${s.point_id}/region`, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ region, run_id: openId }),
+      })
+      setMsg(r.ok ? (region ? `「${s.point_name}」の見る場所の枠を決めました。次の巡回から、確認の画面に出ます。` : `「${s.point_name}」の枠を外しました。`)
+        : r.status === 404 ? 'この警備ポイントは、もう消されています。' : '枠を保存できませんでした。')
+      setDrawing(null)
+      if (r.ok) void openRun(openId)
+    } catch {
+      setMsg('枠を保存できませんでした。回線を確かめてください。')
     } finally {
       setBusy(false)
     }
@@ -130,7 +151,7 @@ export function PatrolRecordsClient() {
         <span className="flex-1" />
         <button type="button" className={btn} disabled={busy} onClick={() => void load(null)}>読み直す</button>
       </div>
-      <p className={'mt-2 ' + dim}>静止画を開くと、だれがいつ開いたかが記録されます。確認は、管制の席で警備員が行います。</p>
+      <p className={'mt-2 ' + dim}>静止画を開く・レポートを書き出すと、だれがいつ行ったかが記録されます。確認は、管制の席で警備員が行います。</p>
       {msg && <p className="mt-2 text-sm text-ge-ink-2 dark:text-gedink" role="status">{msg}</p>}
 
       <div className="mt-3 overflow-x-auto">
@@ -160,7 +181,12 @@ export function PatrolRecordsClient() {
                   {r.frames_purged && <span className={'block ' + dim}>静止画は保存期間を過ぎて消してあります</span>}
                 </td>
                 <td className={td + ' whitespace-nowrap text-right'}>
-                  {r.status !== 'capturing' && <button type="button" className={btn} onClick={() => void openRun(r.id)}>中身を開く</button>}
+                  {r.status !== 'capturing' && (
+                    <>
+                      <button type="button" className={btn} onClick={() => void openRun(r.id)}>中身を開く</button>
+                      <a className={btn + ' ml-2'} href={`/api/admin/guard/patrol-runs/${r.id}/pdf`}>レポートを書き出す</a>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
@@ -193,29 +219,26 @@ export function PatrolRecordsClient() {
               </p>
               <div className="mt-2 grid gap-3 md:grid-cols-2">
                 <figure>
-                  <div className={frame}>
-                    {s.url
-                      // eslint-disable-next-line @next/next/no-img-element -- 期限つきの番地の絵。最適化の経路を通さない
-                      ? <img src={s.url} alt={`${s.point_name} 今回`} className="h-full w-full object-contain" />
-                      : <span className="text-xs text-[#9AA3AF]">静止画がありません</span>}
-                  </div>
+                  <PatrolPicture src={s.url} alt={`${s.point_name} 今回`} region={s.region} empty="静止画がありません"
+                    onDraw={drawing === s.point_id ? (r) => void setRegion(s, r) : undefined} />
                   <figcaption className={'mt-1 flex flex-wrap items-center gap-2 ' + dim}>
                     <span>今回 <span className="font-ge-mono tabular-nums">{dt(s.captured_at)}</span></span>
                     {s.url && (
                       <>
                         <button type="button" className={btn} disabled={busy} onClick={() => void setBaseline(s, 'day')}>昼の基本画像にする</button>
                         <button type="button" className={btn} disabled={busy} onClick={() => void setBaseline(s, 'night')}>夜の基本画像にする</button>
+                        <button type="button" className={btn} disabled={busy} aria-pressed={drawing === s.point_id}
+                          onClick={() => setDrawing((d) => (d === s.point_id ? null : s.point_id))}>
+                          {drawing === s.point_id ? '枠を描くのをやめる' : '見る場所の枠を描く'}
+                        </button>
+                        {s.region && <button type="button" className={btn} disabled={busy} onClick={() => void setRegion(s, null)}>枠を外す</button>}
+                        {drawing === s.point_id && <span>絵の上を押したまま動かして、四角で囲んでください。</span>}
                       </>
                     )}
                   </figcaption>
                 </figure>
                 <figure>
-                  <div className={frame}>
-                    {s.baseline_url
-                      // eslint-disable-next-line @next/next/no-img-element -- 期限つきの番地の絵。最適化の経路を通さない
-                      ? <img src={s.baseline_url} alt={`${s.point_name} 基本画像`} className="h-full w-full object-contain" />
-                      : <span className="text-xs text-[#9AA3AF]">基本画像は、まだ登録されていません</span>}
-                  </div>
+                  <PatrolPicture src={s.baseline_url} alt={`${s.point_name} 基本画像`} region={s.region} empty="基本画像は、まだ登録されていません" />
                   <figcaption className={'mt-1 ' + dim}>基本画像{s.baseline_period ? `（${PERIOD[s.baseline_period]}）` : ''}</figcaption>
                 </figure>
               </div>
