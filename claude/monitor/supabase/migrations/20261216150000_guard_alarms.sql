@@ -48,7 +48,7 @@ create table if not exists public.guard_site_config (
 -- 入力を足す・変える・消すたびに、その施設の版を 1 上げる。
 -- 受け口で上げると、上げ忘れた経路（手での直し・これから足す受け口）で G・VMS に届かなくなるため、表の側で行う。
 create or replace function public.guard_bump_site_config() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   s uuid := coalesce(new.store_id, old.store_id);
   t uuid := coalesce(new.tenant_id, old.tenant_id);
