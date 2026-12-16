@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   cookie: undefined as string | undefined,
   me: null as { role: string; tenant_id: string | null; store_ids: string[] | null } | null,
-  tenants: new Map<string, { id: string; name: string | null; opt_patrol: boolean | null; opt_alarm: boolean | null; opt_baggage: boolean | null }>(),
+  tenants: new Map<string, { id: string; name: string | null; opt_patrol: boolean | null; opt_alarm: boolean | null; opt_baggage: boolean | null; opt_guard_alarm?: boolean | null; opt_guard_patrol?: boolean | null }>(),
   storesByTenant: new Map<string, string[]>(),
   /** stores を service client で引いた回数（店舗限定ロールでは引かないことの確認用） */
   storeQueries: 0,
@@ -242,7 +242,7 @@ describe('resolveTenantFeatures', () => {
   it('テナント配下ユーザーは所属テナントの opt_* に従う', async () => {
     h.tenants.set(T_A, tenant(T_A, 'テナントA', { patrol: false, alarm: true, baggage: false }))
     h.me = { role: 'tenant_admin', tenant_id: T_A, store_ids: [] }
-    expect(await resolveTenantFeatures()).toEqual({ patrol: false, alarm: true, baggage: false })
+    expect(await resolveTenantFeatures()).toEqual({ patrol: false, alarm: true, baggage: false, guardAlarm: false, guardPatrol: false })
   })
 
   it('tenants 行が引けないときは全ON（列未適用・取得失敗で機能を消さない）', async () => {
@@ -259,7 +259,7 @@ describe('resolveTenantFeatures', () => {
     h.tenants.set(T_B, tenant(T_B, 'テナントB', { patrol: false, alarm: false, baggage: true }))
     h.me = { role: 'super_admin', tenant_id: null, store_ids: [] }
     h.cookie = T_B
-    expect(await resolveTenantFeatures()).toEqual({ patrol: false, alarm: false, baggage: true })
+    expect(await resolveTenantFeatures()).toEqual({ patrol: false, alarm: false, baggage: true, guardAlarm: false, guardPatrol: false })
   })
 
   it('存在しないテナントIDの cookie では全ON（隠し過ぎない）', async () => {
@@ -273,6 +273,42 @@ describe('resolveTenantFeatures', () => {
     // 事実の固定。行そのものが引けない場合（上のケース）だけが全ON。
     h.tenants.set(T_A, { id: T_A, name: 'A', opt_patrol: null, opt_alarm: null, opt_baggage: null })
     h.me = { role: 'tenant_admin', tenant_id: T_A, store_ids: [] }
-    expect(await resolveTenantFeatures()).toEqual({ patrol: false, alarm: false, baggage: false })
+    expect(await resolveTenantFeatures()).toEqual({ patrol: false, alarm: false, baggage: false, guardAlarm: false, guardPatrol: false })
+  })
+
+  // 警備の映像の 2 つ (発報の映像・遠隔の巡回・接続仕様 §17.1) は閉じる側に倒す。
+  it('「全 ON」の既定でも、警備の映像の 2 つは false', () => {
+    expect(ALL_FEATURES_ON).toEqual({ patrol: true, alarm: true, baggage: true, guardAlarm: false, guardPatrol: false })
+  })
+
+  it('警備の映像の 2 つは、テナントの行が明示的に true のときだけ有効', async () => {
+    h.tenants.set(T_A, { ...tenant(T_A, 'A'), opt_guard_alarm: true, opt_guard_patrol: false })
+    h.me = { role: 'tenant_admin', tenant_id: T_A, store_ids: [] }
+    expect(await resolveTenantFeatures()).toEqual({ patrol: true, alarm: true, baggage: true, guardAlarm: true, guardPatrol: false })
+  })
+
+  it('警備の映像の列が無い行 (古い列だけで読み直した) は、今ある 3 つをそのまま・新しい 2 つを false', async () => {
+    h.tenants.set(T_A, tenant(T_A, 'A', { patrol: true, alarm: false, baggage: false }))
+    h.me = { role: 'tenant_admin', tenant_id: T_A, store_ids: [] }
+    expect(await resolveTenantFeatures()).toEqual({ patrol: true, alarm: false, baggage: false, guardAlarm: false, guardPatrol: false })
+  })
+
+  it('未登録・行が引けない・運営でテナント未選択のとき、警備の映像の 2 つは false', async () => {
+    h.me = null
+    expect((await resolveTenantFeatures()).guardAlarm).toBe(false)
+    h.me = { role: 'tenant_admin', tenant_id: 'missing-tenant', store_ids: [] }
+    expect((await resolveTenantFeatures()).guardPatrol).toBe(false)
+    h.me = { role: 'super_admin', tenant_id: null, store_ids: [] }
+    const f = await resolveTenantFeatures()
+    expect([f.guardAlarm, f.guardPatrol]).toEqual([false, false])
+    expect([f.patrol, f.alarm, f.baggage]).toEqual([true, true, true])
+  })
+
+  it('運営は、操作中テナントが契約していれば警備の映像が有効', async () => {
+    h.tenants.set(T_B, { ...tenant(T_B, 'B'), opt_guard_alarm: true, opt_guard_patrol: true })
+    h.me = { role: 'super_admin', tenant_id: null, store_ids: [] }
+    h.cookie = T_B
+    const f = await resolveTenantFeatures()
+    expect([f.guardAlarm, f.guardPatrol]).toEqual([true, true])
   })
 })

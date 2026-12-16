@@ -3,7 +3,8 @@
  *
  * CSV columns (header row required):
  *   name, address, area_code, latitude, longitude, timezone, tenant_id, external_id,
- *   opt_patrol, opt_alarm, opt_baggage
+ *   opt_patrol, opt_alarm, opt_baggage, opt_guard_alarm, opt_guard_patrol
+ *   （opt_guard_* は警備の映像の 2 つ。テナントが契約しているときだけ ON にできる）
  *
  * Lookup strategy:
  *   - If `external_id` is provided and an existing row has matching `id` UUID, update by id.
@@ -27,9 +28,10 @@ import { heavyAllows, tooManyRequests } from '@/lib/limits/heavy'
 import { createSupabaseService } from '@/lib/supabase/server'
 import {
   getTenantQuota, getStoreCount, getOptionOnCount,
-  OPTION_KEYS, OPTION_STORE_COL, type OptionKey,
+  OPTION_KEYS, OPTION_STORE_COL, GUARD_STORE_COLS, isFailClosedOption, type OptionKey,
 } from '@/lib/admin/tenant-quota'
 import { recordAudit } from '@/lib/admin/audit'
+import { isMissingColumn } from '@/lib/api/db-error'
 
 interface RowResult { row: number; ok: boolean; id?: string; error?: string; warning?: string; skipped?: boolean }
 
@@ -93,14 +95,24 @@ export async function POST(req: NextRequest) {
 
   // 既存 id と、その現在のオプション状態を先読み（更新/挿入の判別＋ON→ON二重計上回避）。
   const extIds = rows.map((r) => r.external_id).filter((v): v is string => !!v)
-  const existing = new Map<string, { opt_patrol: boolean; opt_alarm: boolean; opt_baggage: boolean }>()
+  const existing = new Map<string, Record<string, boolean>>()
   if (extIds.length) {
     // 利用者の権限 (RLS) で引く。見えない拠点 (他テナント) は「無い」として扱う
-    const { data } = await guard.supa.from('stores')
-      .select('id, opt_patrol, opt_alarm, opt_baggage').in('id', extIds)
-    ;(data ?? []).forEach((s) => existing.set(s.id as string, {
-      opt_patrol: !!s.opt_patrol, opt_alarm: !!s.opt_alarm, opt_baggage: !!s.opt_baggage,
-    }))
+    const BASE = 'id, opt_patrol, opt_alarm, opt_baggage'
+    type Got = { data: Record<string, unknown>[] | null; error: { code?: string } | null }
+    let { data, error } = await guard.supa.from('stores')
+      .select(`${BASE}, ${GUARD_STORE_COLS}`).in('id', extIds) as unknown as Got
+    if (isMissingColumn(error)) {
+      // 警備の映像の列の migration より先に配備された。古い列だけで読み直す
+      // （そのままだと既存の拠点が「無い」になり、更新のつもりの行が新規の扱いになる）
+      ;({ data, error } = await guard.supa.from('stores')
+        .select(BASE).in('id', extIds) as unknown as Got)
+    }
+    ;(data ?? []).forEach((s) => {
+      const cur: Record<string, boolean> = {}
+      for (const o of OPTION_KEYS) cur[OPTION_STORE_COL[o]] = !!s[OPTION_STORE_COL[o]]
+      existing.set(s.id as string, cur)
+    })
   }
 
   const projected = new Map<string, TenantProjection>()
@@ -114,8 +126,8 @@ export async function POST(req: NextRequest) {
       ])
       p = {
         storeLimit: limits.stores, storeCount, contract,
-        optLimit: { patrol: limits.patrol, alarm: limits.alarm, baggage: limits.baggage },
-        optOn:    { patrol: on[0], alarm: on[1], baggage: on[2] },
+        optLimit: Object.fromEntries(OPTION_KEYS.map((o) => [o, limits[o]])) as Record<OptionKey, number | null>,
+        optOn:    Object.fromEntries(OPTION_KEYS.map((o, k) => [o, on[k]])) as Record<OptionKey, number>,
       }
       projected.set(tid, p)
     }
@@ -198,8 +210,12 @@ export async function POST(req: NextRequest) {
     if (optError) { results.push({ row: i + 2, ok: false, error: optError }); continue }
 
     // payload にオプションを反映（列指定があった分だけ）。
+    // 警備の映像の 2 つは、変わる行だけ書く（列が無い DB で、空セル = OFF の行を失敗させない）。
     for (const o of OPTION_KEYS) {
-      if (wants[o] !== undefined) payload[OPTION_STORE_COL[o]] = wants[o]
+      if (wants[o] === undefined) continue
+      const before = isUpdate ? !!prev?.[OPTION_STORE_COL[o]] : false
+      if (isFailClosedOption(o) && wants[o] === before) continue
+      payload[OPTION_STORE_COL[o]] = wants[o]
     }
 
     // 書き込みは guard.supa（RLS）を維持 — service client は越権書込を許すため。

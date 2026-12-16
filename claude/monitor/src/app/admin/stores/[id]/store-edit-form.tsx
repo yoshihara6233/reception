@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Globe } from 'lucide-react'
 import { StoreOptionsFieldset, type StoreOptionsAvail, type StoreOptionState } from '../StoreOptionsFieldset'
+import { storeOptionPayload } from '../store-options'
 import { quotaMessage } from '@/lib/admin/quota-messages'
 
 interface Initial {
@@ -18,6 +19,9 @@ interface Initial {
   opt_patrol:  boolean
   opt_alarm:   boolean
   opt_baggage: boolean
+  /** 警備の映像の 2 つ。列が無い DB では undefined（= OFF） */
+  opt_guard_alarm?:  boolean
+  opt_guard_patrol?: boolean
 }
 
 const ERR_LABELS: Record<string, string> = {
@@ -38,6 +42,7 @@ export function StoreEditForm({
   const [form, setForm]   = useState(initial)
   const [opts, setOpts]   = useState<StoreOptionState>({
     opt_patrol: initial.opt_patrol, opt_alarm: initial.opt_alarm, opt_baggage: initial.opt_baggage,
+    opt_guard_alarm: initial.opt_guard_alarm === true, opt_guard_patrol: initial.opt_guard_patrol === true,
   })
   const [busy, setBusy]   = useState(false)
   const [err,  setErr]    = useState<string | null>(null)
@@ -61,7 +66,8 @@ export function StoreEditForm({
       name: form.name, address: form.address, area_code: form.area_code,
       latitude: form.latitude, longitude: form.longitude, timezone: form.timezone,
       is_active: form.is_active,
-      ...(canManageOptions ? opts : {}),
+      // 警備の映像の 2 つは、テナントが契約しているときだけ送る（store-options.ts）
+      ...(canManageOptions ? storeOptionPayload(opts, optionsAvail) : {}),
     }
     const res = await fetch(`/api/admin/stores/${id}`, {
       method: 'PUT',
