@@ -40,6 +40,9 @@ export const RETENTION = {
   videoSessionsDays: 180,
   /** 拠点から上がった診断の束 (ログ一式・2026-12-11 追加。以前は消す処理が無く溜まり続けた) */
   diagnosticsDays: 30,
+  /** 警備システムの発報の前後の静止画: テナントごとの設定 (guard_settings.alarm_retention_days) の既定と、設定できる下限 */
+  guardFramesDefaultDays: 90,
+  guardFramesMinDays: 30,
 } as const
 
 /** 1 回の実行で扱う数の上限。超えた分は次の実行に回る。 */
@@ -59,6 +62,8 @@ export const LIMITS = {
   removeChunk: 1000,
   /** 行の id を in に並べる数 (URL の長さを抑える) */
   idChunk: 200,
+  /** 警備システムの発報の記録 (1 件につき静止画は最大 364 枚) */
+  guardViewsPerRun: 100,
   /** 顔写真を置いてから DB に書くまでの間は消さない (登録の途中のもの) */
   orphanGraceMs: 24 * 60 * 60 * 1000,
 } as const
@@ -66,6 +71,7 @@ export const LIMITS = {
 const PHOTOS_BUCKET = 'baggage-photos'
 const BCP_BUCKET = 'bcp-clips'
 const DIAG_BUCKET = 'diagnostics'
+const GUARD_BUCKET = 'guard-frames'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface StepResult {
@@ -93,6 +99,7 @@ export interface RetentionSummary {
     live_sessions: StepResult
     video_sessions: StepResult
     diagnostics: StepResult
+    guard_frames: StepResult & { objects: number }
   }
 }
 
@@ -525,6 +532,53 @@ export async function purgeDiagnostics(svc: SupabaseClient, now: Date, dryRun: b
   return out
 }
 
+// ── 警備システムの発報の前後の静止画 ────────────────────────────────────────
+
+/**
+ * 保存期間を過ぎた発報の前後の静止画を消す (置き場と行)。映像の記録 (いつ・だれが確認・結果) は残し、印を付ける。
+ * 期間はテナントごと (guard_settings.alarm_retention_days・無ければ 90 日)。
+ * 置き場を先に消し、消せた記録だけ行を消して印を付ける。
+ */
+export async function purgeGuardFrames(
+  svc: SupabaseClient, now: Date, dryRun: boolean,
+): Promise<StepResult & { objects: number }> {
+  const out = { ...empty(), objects: 0 }
+  const { data: sets, error: sErr } = await svc.from('guard_settings').select('tenant_id, alarm_retention_days')
+  if (sErr) { out.errors.push(`guard_settings select: ${sErr.message}`); return out }
+  const days = new Map(((sets ?? []) as { tenant_id: string; alarm_retention_days: number | null }[])
+    .map((r) => [r.tenant_id, Math.max(r.alarm_retention_days ?? RETENTION.guardFramesDefaultDays, RETENTION.guardFramesMinDays)]))
+  // いちばん短い期間より古いものを候補に読み、テナントごとの期間で絞る
+  const { data, error } = await svc
+    .from('guard_alarm_views')
+    .select('id, tenant_id, received_at')
+    .is('frames_purged_at', null)
+    .lt('received_at', daysAgo(now, RETENTION.guardFramesMinDays).toISOString())
+    .order('received_at', { ascending: true })
+    .limit(LIMITS.guardViewsPerRun * 5)
+  if (error) { out.errors.push(`guard_alarm_views select: ${error.message}`); return out }
+  const due = ((data ?? []) as { id: string; tenant_id: string; received_at: string }[])
+    .filter((v) => v.received_at < daysAgo(now, days.get(v.tenant_id) ?? RETENTION.guardFramesDefaultDays).toISOString())
+    .slice(0, LIMITS.guardViewsPerRun)
+  out.targets = due.length
+  if (dryRun) return out
+
+  for (const v of due) {
+    const tag = v.id.slice(0, 8)
+    const { data: frames, error: fErr } = await svc.from('guard_alarm_frames').select('storage_path').eq('view_id', v.id)
+    if (fErr) { out.failed++; out.errors.push(`guard frames ${tag}: ${fErr.message}`); continue }
+    const paths = ((frames ?? []) as { storage_path: string }[]).map((f) => f.storage_path).filter(Boolean)
+    const rmErr = paths.length > 0 ? await removeObjects(svc, GUARD_BUCKET, paths) : null
+    if (rmErr) { out.failed++; out.errors.push(`guard remove ${tag}: ${rmErr}`); continue }
+    out.objects += paths.length
+    const { error: dErr } = await svc.from('guard_alarm_frames').delete().eq('view_id', v.id)
+    if (dErr) { out.failed++; out.errors.push(`guard frames delete ${tag}: ${dErr.message}`); continue }
+    const { error: mErr } = await svc.from('guard_alarm_views').update({ frames_purged_at: now.toISOString() }).eq('id', v.id)
+    if (mErr) { out.failed++; out.errors.push(`guard mark ${tag}: ${mErr.message}`); continue }
+    out.deleted++
+  }
+  return out
+}
+
 // ── まとめ ──────────────────────────────────────────────────────────────────
 
 async function guarded<T extends StepResult>(fn: () => Promise<T>, fallback: T): Promise<T> {
@@ -546,10 +600,11 @@ export async function runDataRetention(svc: SupabaseClient, opts: { now: Date; d
   const video_sessions = await guarded(
     () => purgeOlderThan(svc, 'video_sessions', 'created_at', cutoffs.video_sessions, dryRun, true), empty())
   const diagnostics = await guarded(() => purgeDiagnostics(svc, now, dryRun), empty())
+  const guard_frames = await guarded(() => purgeGuardFrames(svc, now, dryRun), { ...empty(), objects: 0 })
 
   const steps = {
     employee_faces_deactivated, employee_faces_unused, employee_names, employee_photo_orphans,
-    bcp_raw, admin_audit_log, live_sessions, video_sessions, diagnostics,
+    bcp_raw, admin_audit_log, live_sessions, video_sessions, diagnostics, guard_frames,
   }
   const ok = Object.values(steps).every((s) => s.errors.length === 0 && s.failed === 0)
   return { ok, dry_run: dryRun, now: now.toISOString(), cutoffs, steps }

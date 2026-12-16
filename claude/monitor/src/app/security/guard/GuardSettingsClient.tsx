@@ -11,7 +11,7 @@ interface Station {
   enroll_expires_at: string | null; enrolled_at: string | null; armed_at: string | null; last_seen_at: string | null
 }
 interface Operator { id: string; employee_no: string; name: string; active: boolean; disabled_at: string | null }
-interface Settings { operator_idle_min: number; station_ip_allow: string[] }
+interface Settings { operator_idle_min: number; station_ip_allow: string[]; alarm_retention_days?: number }
 interface IssuedCode { stationName: string; code: string; expiresAt: string }
 
 const ERR: Record<string, string> = {
@@ -68,6 +68,7 @@ export function GuardSettingsClient({ options }: { options: { alarm: boolean; pa
   const [opNo, setOpNo] = useState('')
   const [opName, setOpName] = useState('')
   const [idle, setIdle] = useState('10')
+  const [keep, setKeep] = useState('90')
   const [allow, setAllow] = useState('')
 
   const load = useCallback(async () => {
@@ -76,7 +77,7 @@ export function GuardSettingsClient({ options }: { options: { alarm: boolean; pa
     if (o.ok) setOperators((o.data.operators as Operator[]) ?? [])
     if (c.ok && c.data.settings) {
       const v = c.data.settings as Settings
-      setSettings(v); setIdle(String(v.operator_idle_min)); setAllow(v.station_ip_allow.join('\n'))
+      setSettings(v); setIdle(String(v.operator_idle_min)); setKeep(String(v.alarm_retention_days ?? 90)); setAllow(v.station_ip_allow.join('\n'))
     }
     setNow(Date.now())
   }, [])
@@ -120,7 +121,7 @@ export function GuardSettingsClient({ options }: { options: { alarm: boolean; pa
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     const list = allow.split(/[\n,]/).map((x) => x.trim()).filter(Boolean)
-    await done(await api('/api/admin/guard/settings', 'PUT', { operator_idle_min: Number(idle), station_ip_allow: list }))
+    await done(await api('/api/admin/guard/settings', 'PUT', { operator_idle_min: Number(idle), station_ip_allow: list, ...(options.alarm ? { alarm_retention_days: Number(keep) } : {}) }))
   }
 
   return (
@@ -212,6 +213,11 @@ export function GuardSettingsClient({ options }: { options: { alarm: boolean; pa
           <label className="text-xs text-ge-ink-3 dark:text-gedink2">操作が無いとき、社員番号の効き目が切れるまで（分・1〜120）
             <input type="number" min={1} max={120} className={`${input} mt-1 block w-24 font-ge-mono`} value={idle} onChange={(e) => setIdle(e.target.value)} />
           </label>
+          {options.alarm && (
+            <label className="text-xs text-ge-ink-3 dark:text-gedink2">発報の前後の静止画を持つ日数（30〜400）。過ぎると静止画を消します（確認の記録は残ります）
+              <input type="number" min={30} max={400} className={`${input} mt-1 block w-24 font-ge-mono`} value={keep} onChange={(e) => setKeep(e.target.value)} />
+            </label>
+          )}
           <label className="text-xs text-ge-ink-3 dark:text-gedink2">席を使える回線（1 行に 1 つ・空なら絞りません）
             <textarea rows={3} className={`${input} mt-1 block w-full font-ge-mono`} value={allow} onChange={(e) => setAllow(e.target.value)} placeholder="203.0.113.0/28" />
           </label>
