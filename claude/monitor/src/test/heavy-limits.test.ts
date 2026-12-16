@@ -27,6 +27,7 @@ const HEAVY_ROUTES: Record<string, string[]> = {
   'app/api/admin/import/cameras/route.ts':     ['csv-import'],
   'app/api/baggage/kiosk/face-auth/route.ts':  ['face-auth'],
   'app/api/video/sessions/route.ts':           ['video-session'],
+  'app/api/guard/console/alarms/[id]/video/route.ts': ['video-session'],
   'app/api/vod/route.ts':                      ['vod-request'],
   'app/api/geocode/route.ts':                  ['geocode', 'nominatim'],
   'app/api/admin/geocode/route.ts':            ['geocode', 'nominatim'],

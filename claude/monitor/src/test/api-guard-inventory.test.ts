@@ -31,6 +31,7 @@ type Guard =
   | 'guard-admin'     // 警備システムの設定。requireGuardAdmin() = テナント管理者以上 + オプションが開いている
   | 'guard-operator'  // 警備システムの席の鍵 + 社員番号が効いている。requireGuardOperator()（映像・所見）
   | 'guard-station'   // 警備システムの席の鍵。requireGuardStation()
+  | 'guard-video'     // 席から開いた視聴のセッション。requireGuardVideo() = 席の鍵 + 社員番号 + その席のその警備員のセッション
   | 'edge-view'       // エッジ映像の可視性。requireEdgeViewAccess()
   | 'video-session'   // 遠隔視聴のセッションの本人確認。requireVideoSessionAccess()
   | 'cron'            // CRON_SECRET / x-vercel-cron
@@ -50,6 +51,7 @@ const RULES: [Guard, RegExp][] = [
   ['baggage-store',  /requireBaggageAccess\s*\(/],
   ['kiosk',          /requireKioskStore|requireKioskSession|readKioskSession|KIOSK_COOKIE/],
   ['guard-admin',    /requireGuardAdmin\s*\(/],
+  ['guard-video',    /requireGuardVideo\s*\(/],
   ['guard-operator', /requireGuardOperator\s*\(/],
   ['guard-station',  /requireGuardStation\s*\(/],
   ['edge-view',      /requireEdgeViewAccess/],
@@ -138,6 +140,9 @@ const EXPECTED: Record<string, Guard> = {
   '/api/guard/console/poll': 'guard-station',
   '/api/guard/console/alarms/[id]': 'guard-operator',
   '/api/guard/console/alarms/[id]/check': 'guard-operator',
+  '/api/guard/console/alarms/[id]/video': 'guard-operator',
+  '/api/guard/console/video/[id]': 'guard-video',
+  '/api/guard/console/video/[id]/hls/[...path]': 'guard-video',
   '/api/guard/console/patrols/[id]': 'guard-operator',
   '/api/guard/console/patrols/[id]/check': 'guard-operator',
   '/api/admin/acting-tenant': 'admin',

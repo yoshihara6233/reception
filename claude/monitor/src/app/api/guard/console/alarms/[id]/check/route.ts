@@ -53,5 +53,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     .eq('id', view.id).neq('status', 'closed').select('id')
   if (!data || data.length === 0) return NextResponse.json({ error: 'already_closed' }, { status: 409 })
   await logGuardAccess(g.svc, { ...who, action: 'alarm_close' })
+  // 確認済みにした発報のために開いていたライブ・録画は止める（閉じた発報の映像は、もう見せない）
+  await g.svc.from('video_sessions').update({ stop_requested_at: now })
+    .eq('guard_view_id', view.id).in('state', ['requested', 'dispatched', 'started']).is('stop_requested_at', null)
   return NextResponse.json({ ok: true })
 }
