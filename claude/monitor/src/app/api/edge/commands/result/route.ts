@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { createSupabaseService } from '@/lib/supabase/server'
 import { authenticateEdge } from '@/lib/edge/device-auth'
 import { applyStartResult } from '@/lib/video/dispatch'
+import { finishQueued } from '@/lib/edge/command-queue'
 import { normalizeVideoError } from '@/lib/video/session-logic'
 import { dbErrorCode } from '@/lib/api/db-error'
 
@@ -59,6 +60,9 @@ export async function POST(req: NextRequest) {
     .eq('request_id', request_id)
     .eq('edge_id', edge.id)
     .eq('status', 'pending')
+
+  // 指示の列（接続仕様 §17.5）。列の指示でなければ 0 行一致で素通り。
+  await finishQueued(svc, edge.id, request_id, ok, ok ? null : (errMsg ?? null))
 
   // 遠隔視聴の開始（GVMS_CLOUD_SPEC §5.1）。ok は「起動できたか」で、映像が届いたかは
   // 別（プレイリストの到着で見る）。失敗の値は §5.1 の語彙に丸めて画面の戻り先を決める。
