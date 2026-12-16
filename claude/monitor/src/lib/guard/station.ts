@@ -60,6 +60,9 @@ export interface AuthedStation {
   options: GuardOptions
   /** 社員番号の効き目が切れるまでの無操作の時間（分） */
   operatorIdleMin: number
+  /** 「監視を開始」を押した時刻（押していなければ null）と、最後の合図 */
+  armedAt: string | null
+  lastSeenAt: string | null
 }
 
 export type StationAuthFailure = 'no_key' | 'bad_key' | 'option_off' | 'ip_not_allowed'
@@ -81,10 +84,10 @@ export async function authenticateStation(
 
   const { data } = await svc
     .from('guard_stations')
-    .select('id, tenant_id, name, store_ids, key_hash')
+    .select('id, tenant_id, name, store_ids, key_hash, armed_at, last_seen_at')
     .eq('id', id)
     .maybeSingle()
-  const row = data as { id: string; tenant_id: string; name: string; store_ids: string[] | null; key_hash: string | null } | null
+  const row = data as { id: string; tenant_id: string; name: string; store_ids: string[] | null; key_hash: string | null; armed_at?: string | null; last_seen_at?: string | null } | null
   if (!row?.key_hash) return { ok: false, reason: 'bad_key' }
   const given = Buffer.from(sha256Hex(key), 'hex')
   const want = Buffer.from(row.key_hash, 'hex')
@@ -106,6 +109,7 @@ export async function authenticateStation(
     station: {
       id: row.id, tenantId: row.tenant_id, name: row.name, storeIds: row.store_ids ?? null, options,
       operatorIdleMin: settings?.operator_idle_min ?? 10,
+      armedAt: row.armed_at ?? null, lastSeenAt: row.last_seen_at ?? null,
     },
   }
 }

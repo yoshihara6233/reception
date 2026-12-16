@@ -4,7 +4,7 @@ import { currentOperator, endOperatorSession, findOperator, startOperatorSession
 import type { AuthedStation } from './station'
 
 const T = 't1'
-const st = (id: string): AuthedStation => ({ id, tenantId: T, name: id, storeIds: null, options: { alarm: true, patrol: true }, operatorIdleMin: 10 })
+const st = (id: string): AuthedStation => ({ id, tenantId: T, name: id, storeIds: null, options: { alarm: true, patrol: true }, operatorIdleMin: 10, armedAt: null, lastSeenAt: null })
 const seed = () => makeFakeDb({
   guard_operators: [
     { id: 'o1', tenant_id: T, employee_no: '10482', name: '山田 太郎', active: true },

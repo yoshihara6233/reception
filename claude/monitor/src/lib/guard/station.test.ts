@@ -61,7 +61,7 @@ describe('authenticateStation', () => {
     expect(await authenticateStation(d.svc, d.cookie, null)).toEqual({ ok: false, reason: 'ip_not_allowed' })
   })
   it('受け持ちの施設', () => {
-    const base = { id: S, tenantId: T, name: 'x', options: { alarm: true, patrol: true }, operatorIdleMin: 10 }
+    const base = { id: S, tenantId: T, name: 'x', options: { alarm: true, patrol: true }, operatorIdleMin: 10, armedAt: null, lastSeenAt: null }
     expect(stationCoversStore({ ...base, storeIds: null }, 'a')).toBe(true)
     expect(stationCoversStore({ ...base, storeIds: ['a'] }, 'a')).toBe(true)
     expect(stationCoversStore({ ...base, storeIds: ['a'] }, 'b')).toBe(false)

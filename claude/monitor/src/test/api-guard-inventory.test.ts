@@ -123,6 +123,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/guard/station/enroll': 'PUBLIC',
   '/api/guard/station/state': 'guard-station',
   '/api/guard/station/operator': 'guard-station',
+  '/api/guard/console/poll': 'guard-station',
   '/api/admin/acting-tenant': 'admin',
   '/api/admin/baggage-settings': 'admin',
   '/api/admin/edge-jobs/[id]': 'admin',
