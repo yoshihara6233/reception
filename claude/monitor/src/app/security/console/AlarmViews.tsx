@@ -5,9 +5,12 @@
  *
  * - 一覧（施設・入力・時刻）は、2 秒ごとの問い合わせの返事から出す。社員番号が無くても見える
  * - 映像（静止画）は、社員番号を入れてから開く。開いたこと・確認したことは、警備員の名前で記録される
+ * - カメラごとに「ライブ」「録画」へ切り替えられる（1 度に 1 台。閉じていない発報の、入力のカメラだけ）。
+ *   開いたことは、警備員の名前で記録される。録画は発報の 30 秒前から映す
  * - 静止画は発報の後から足されてくる（0 秒の 1 枚がすぐ・前後は 1〜2 分後）。全部そろうまで 3 秒ごとに取り直す
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { GuardVideo, type GuardVideoKind } from './GuardVideo'
 
 export interface OpenAlarm {
   id: string; store_name: string; input_name: string; kind: string
@@ -83,6 +86,8 @@ export function AlarmDialog({ id, onClose, onOperatorLost }: { id: string; onClo
   const [busy, setBusy] = useState(false)
   // 番地は期限つきで、取り直すたびに変わる。先に受け取った番地を使い続ける（絵を読み直させない）
   const [urls, setUrls] = useState<Record<string, string>>({})
+  // ライブか録画を映しているカメラ（1 度に 1 台。同時視聴の本数を食いすぎないため）
+  const [video, setVideo] = useState<{ cameraId: string; kind: GuardVideoKind } | null>(null)
 
   const load = useCallback(async (auto = false): Promise<Detail | null> => {
     try {
@@ -171,13 +176,34 @@ export function AlarmDialog({ id, onClose, onOperatorLost }: { id: string; onClo
                   const src = urls[`${c.id}/${offset}`]
                   return (
                     <figure key={c.id}>
-                      <div className="flex aspect-video items-center justify-center overflow-hidden rounded bg-[#0E1013]">
-                        {src && have.has(`${c.id}/${offset}`)
-                          // eslint-disable-next-line @next/next/no-img-element -- 期限つきの番地の絵。最適化の経路を通さない
-                          ? <img src={src} alt={`${c.name} ${offsetText(offset)}`} className="h-full w-full object-contain" />
-                          : <span className="text-xs text-[#9AA3AF]">{a?.frames_done ? 'この時刻の静止画はありません' : 'この時刻の静止画は、まだ届いていません'}</span>}
-                      </div>
-                      <figcaption className="mt-1 text-xs text-ge-ink-3 dark:text-gedink2">{c.name || 'カメラ'}</figcaption>
+                      {video?.cameraId === c.id ? (
+                        <GuardVideo key={`${c.id}/${video.kind}`} alarmId={id} cameraId={c.id} kind={video.kind}
+                          label={video.kind === 'hls_live' ? 'ライブ' : '録画'} />
+                      ) : (
+                        <div className="flex aspect-video items-center justify-center overflow-hidden rounded bg-[#0E1013]">
+                          {src && have.has(`${c.id}/${offset}`)
+                            // eslint-disable-next-line @next/next/no-img-element -- 期限つきの番地の絵。最適化の経路を通さない
+                            ? <img src={src} alt={`${c.name} ${offsetText(offset)}`} className="h-full w-full object-contain" />
+                            : <span className="text-xs text-[#9AA3AF]">{a?.frames_done ? 'この時刻の静止画はありません' : 'この時刻の静止画は、まだ届いていません'}</span>}
+                        </div>
+                      )}
+                      <figcaption className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ge-ink-3 dark:text-gedink2">
+                        <span>{c.name || 'カメラ'}</span>
+                        {a && a.status !== 'closed' && (
+                          <span className="flex gap-1" role="group" aria-label={`${c.name || 'カメラ'} の見方`}>
+                            {([['still', '静止画'], ['hls_live', 'ライブ'], ['hls_vod', '録画']] as const).map(([k, label]) => {
+                              const on = k === 'still' ? video?.cameraId !== c.id : video?.cameraId === c.id && video.kind === k
+                              return (
+                                <button key={k} type="button" aria-pressed={on}
+                                  onClick={() => setVideo(k === 'still' ? (video?.cameraId === c.id ? null : video) : { cameraId: c.id, kind: k })}
+                                  className={`rounded border px-2 py-0.5 ${on
+                                    ? 'border-ge-accent bg-ge-accent-soft text-ge-ink dark:border-gedaccent dark:bg-gedbg3 dark:text-gedink'
+                                    : 'border-ge-line dark:border-gedline'}`}>{label}</button>
+                              )
+                            })}
+                          </span>
+                        )}
+                      </figcaption>
                     </figure>
                   )
                 })}

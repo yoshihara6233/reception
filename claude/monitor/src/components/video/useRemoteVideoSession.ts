@@ -61,8 +61,15 @@ interface StatusResp {
 /** 開始の指示から映像が届くまで待つ上限。受け入れ基準は 10 秒以内（§7-1・§7-2）。余裕を見て 25 秒。 */
 export const START_TIMEOUT_MS = 25_000
 
-function stopSession(id: string): void {
-  void fetch(`/api/video/sessions/${id}`, { method: 'DELETE', keepalive: true }).catch(() => {})
+/**
+ * セッションを開く口と、様子・停止・HLS の口の頭。既定は利用者の視聴（/api/video/sessions）。
+ * 警備システムの管制の席は、席の鍵と社員番号で入る別の口を渡す（中身の形は同じ）。
+ */
+export interface RemoteVideoEndpoint { open: string; base: string }
+const USER_ENDPOINT: RemoteVideoEndpoint = { open: '/api/video/sessions', base: '/api/video/sessions' }
+
+function stopSession(base: string, id: string): void {
+  void fetch(`${base}/${id}`, { method: 'DELETE', keepalive: true }).catch(() => {})
 }
 
 /**
@@ -87,11 +94,12 @@ const STARTING: SessionView = {
   phase: 'starting', src: null, livekit: null, failure: null, timing: { sessionMs: null, readyMs: null },
 }
 
-export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number): SessionView {
+export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number, endpoint: RemoteVideoEndpoint = USER_ENDPOINT): SessionView {
   const { cameraId, kind, from, to } = req
+  const { open: openUrl, base } = endpoint
   // 状態は「どの要求のものか」と一緒に持つ。開き直したら古い状態は読まない
   // （効果の中で同期的に初期化しない＝描画を連鎖させない）
-  const key = `${cameraId}|${kind}|${from ?? ''}|${to ?? ''}|${attempt}`
+  const key = `${openUrl}|${cameraId}|${kind}|${from ?? ''}|${to ?? ''}|${attempt}`
   const [state, setState] = useState<{ key: string } & SessionView>({ key, ...STARTING })
 
   useEffect(() => {
@@ -113,7 +121,7 @@ export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number):
       if (cancelled || !sessionId) return
       let s: StatusResp | null = null
       try {
-        const r = await fetch(`/api/video/sessions/${sessionId}`, { cache: 'no-store' })
+        const r = await fetch(`${base}/${sessionId}`, { cache: 'no-store' })
         if (r.ok) s = await r.json() as StatusResp
       } catch { /* 一時的な失敗は次の周期で取り直す */ }
       if (cancelled) return
@@ -129,7 +137,7 @@ export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number):
         }
         if (s?.ready) {
           update({
-            src: `/api/video/sessions/${sessionId}/hls/index.m3u8`,
+            src: `${base}/${sessionId}/hls/index.m3u8`,
             phase: s.state === 'ended' ? 'ended' : 'playing',
             timing: { sessionMs, readyMs: Date.now() - startedAt },
           })
@@ -155,7 +163,7 @@ export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number):
 
     void (async () => {
       try {
-        const r = await fetch('/api/video/sessions', {
+        const r = await fetch(openUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ camera_id: cameraId, kind, from, to }),
@@ -172,7 +180,7 @@ export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number):
           // 4xx（ログイン切れ・カメラが無い・範囲の誤り）はやり直しても変わらない
           return fail(r.status >= 500 ? 'internal' : 'request_rejected', false)
         }
-        if (cancelled) { stopSession(j.id); return }
+        if (cancelled) { stopSession(base, j.id); return }
         sessionId = j.id
         sessionMs = Date.now() - startedAt
         void poll(false)
@@ -182,15 +190,15 @@ export function useRemoteVideoSession(req: RemoteVideoRequest, attempt: number):
       }
     })()
 
-    const onPageHide = () => { if (sessionId) stopSession(sessionId) }
+    const onPageHide = () => { if (sessionId) stopSession(base, sessionId) }
     window.addEventListener('pagehide', onPageHide)
     return () => {
       cancelled = true
       if (timer) clearTimeout(timer)
       window.removeEventListener('pagehide', onPageHide)
-      if (sessionId) stopSession(sessionId)
+      if (sessionId) stopSession(base, sessionId)
     }
-  }, [key, cameraId, kind, from, to])
+  }, [key, cameraId, kind, from, to, openUrl, base])
 
   return state.key === key ? state : STARTING
 }
