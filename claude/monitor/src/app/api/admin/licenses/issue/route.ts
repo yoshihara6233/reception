@@ -30,7 +30,8 @@ const Body = RegisterFields.extend({
   edition:     z.enum(['standard', 'enterprise', 'evaluation']),
   max_cameras: z.number().int().min(0).max(100_000),
   max_nodes:   z.number().int().min(0).max(10_000),
-  options:     z.array(z.enum(['ai'])).max(1).default([]),
+  // ai = AI の解析・guard_alarm = 警備システムの発報の映像・guard_patrol = 警備システムの遠隔の巡回（接続仕様 §17.1）
+  options:     z.array(z.enum(['ai', 'guard_alarm', 'guard_patrol'])).max(3).refine((a) => new Set(a).size === a.length).default([]),
   macs:        z.array(z.string().max(32)).max(64).default([]),
   // 期限: expires（日付）> 取り消しは今 > 支払い（plan と contract_start）> 評価は 30 日。no_expiry で無期限
   expires:     DATE.nullable().optional(),

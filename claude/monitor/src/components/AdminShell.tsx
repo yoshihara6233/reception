@@ -88,13 +88,24 @@ export function getAdminNav(t: Msg, opts?: { isSuper?: boolean; baggage?: boolea
   }
   return items
 }
-export function getSecurityNav(t: Msg): NavItem[] {
-  return [
-    { href: '/security/reports',  label: t.securityNav.reports,  icon: '📋' },
-    { href: '/security',          label: t.securityNav.triage,   icon: '🛡', exact: true },
-    { href: '/security/settings', label: t.securityNav.settings, icon: '⏱' },
-    { href: '/security/glossary', label: t.securityNav.glossary, icon: '?' },
-  ]
+export function getSecurityNav(t: Msg, opts?: { patrol?: boolean; guardAlarm?: boolean; guardPatrol?: boolean }): NavItem[] {
+  const items: NavItem[] = []
+  // 巡回（AI 警備）。契約していないテナントには出さない（警備システムだけを契約したテナント）
+  if (opts?.patrol !== false) {
+    items.push(
+      { href: '/security/reports',  label: t.securityNav.reports,  icon: '📋' },
+      { href: '/security',          label: t.securityNav.triage,   icon: '🛡', exact: true },
+      { href: '/security/settings', label: t.securityNav.settings, icon: '⏱' },
+      { href: '/security/glossary', label: t.securityNav.glossary, icon: '?' },
+    )
+  }
+  // 警備システム（オプション・接続仕様 §17）。契約したテナントにだけ出す。
+  // 契約していないテナントの画面は、この 2 行を足す前とまったく同じにする
+  if (opts?.guardAlarm === true || opts?.guardPatrol === true) {
+    items.push({ href: '/security/guard', label: '警備システムの設定', icon: '⚙', exact: true })
+    if (opts?.guardAlarm === true) items.push({ href: '/security/guard/alarms', label: '発報の映像の記録', icon: '☰' })
+  }
+  return items
 }
 export function getBcpNav(t: Msg): NavItem[] {
   return [
@@ -203,7 +214,7 @@ export async function AdminShell({
   let effectiveNav: NavItem[] =
     nav
       ?? (section === 'admin'    ? getAdminNav(t!, { isSuper: ctx.isSuper, baggage: features.baggage, feedback: feedbackEntry, feedbackUntouched, feedbackUnseen })
-        : section === 'security' ? getSecurityNav(t!)
+        : section === 'security' ? getSecurityNav(t!, { patrol: features.patrol, guardAlarm: features.guardAlarm, guardPatrol: features.guardPatrol })
         : section === 'bcp'      ? getBcpNav(t!)
         : ADMIN_NAV)
   // 手荷物検査がオプション無効なら「手荷物検査設定」を隠す（nav 明示指定の経路も含めて保険）。
