@@ -141,6 +141,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/guard/console/alarms/[id]': 'guard-operator',
   '/api/guard/console/alarms/[id]/check': 'guard-operator',
   '/api/guard/console/alarms/[id]/video': 'guard-operator',
+  '/api/guard/console/alarms/[id]/ptz': 'guard-operator',
   '/api/guard/console/video/[id]': 'guard-video',
   '/api/guard/console/video/[id]/hls/[...path]': 'guard-video',
   '/api/guard/console/patrols/[id]': 'guard-operator',

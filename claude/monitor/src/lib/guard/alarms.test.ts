@@ -50,7 +50,7 @@ describe('framePath（置き場のキー）', () => {
 describe('checkInput（保存の前の検査）', () => {
   const cams: SiteCamera[] = Array.from({ length: 20 }, (_, i) => ({ id: `cam-${i + 1}`, name: `C${i + 1}`, channel: i + 1 }))
   const base: InputFieldsT = {
-    name: '通用口', source: 'contact', source_key: '3', kind: 'intrusion', camera_ids: ['cam-1'],
+    name: '通用口', source: 'contact', source_key: '3', kind: 'intrusion', camera_ids: ['cam-1'], ptz: {},
     pre_sec: 5, post_sec: 10, interval_ms: 1000, enabled: true,
   }
   const row = (over: Partial<AlarmInputRow>): AlarmInputRow => ({

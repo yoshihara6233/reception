@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { invalidInput } from '@/lib/api/invalid-input'
 import { requireGuardOperator } from '@/lib/guard/request'
 import { alarmFrames, alarmViewForStation, logGuardAccess } from '@/lib/guard/console-alarms'
+import { alarmPtz } from '@/lib/guard/ptz'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const view = await alarmViewForStation(g.svc, g.station, id)
   if (!view) return NextResponse.json({ error: 'not_found' }, { status: 404 })
 
-  const [{ data: store }, { data: cams }, frames, names] = await Promise.all([
+  const [{ data: store }, { data: cams }, frames, names, ptz] = await Promise.all([
     g.svc.from('stores').select('name').eq('id', view.store_id).maybeSingle(),
     g.svc.from('recorder_cameras').select('id, name').in('id', view.camera_ids),
     alarmFrames(g.svc, view),
@@ -32,6 +33,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const { data } = await g.svc.from('guard_operators').select('id, name').in('id', ids).eq('tenant_id', g.station.tenantId)
       return new Map(((data ?? []) as Array<{ id: string; name: string }>).map((o) => [o.id, o.name]))
     })(),
+    // 席が回してよいプリセット（閉じた発報では出さない）
+    view.status === 'closed' ? Promise.resolve({}) : alarmPtz(g.svc, view),
   ])
   await logGuardAccess(g.svc, {
     tenantId: g.station.tenantId, storeId: view.store_id, stationId: g.station.id,
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       closed_by_name: view.closed_by ? (names.get(view.closed_by) ?? null) : null,
       closed_at: view.closed_at, result: view.result, note: view.note,
     },
-    cameras: view.camera_ids.map((cid) => ({ id: cid, name: camName.get(cid) ?? '' })),
+    cameras: view.camera_ids.map((cid) => ({ id: cid, name: camName.get(cid) ?? '', ptz: (ptz as Record<string, { presets: string[] }>)[cid]?.presets ?? [] })),
     frames,
   }, { headers: { 'cache-control': 'no-store' } })
 }

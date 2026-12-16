@@ -14,10 +14,13 @@ interface Camera { id: string; name: string; channel: number }
 interface Input {
   id: string; name: string; source: 'external' | 'contact' | 'camera'; source_key: string; kind: string
   camera_ids: string[]; pre_sec: number; post_sec: number; interval_ms: number; enabled: boolean
+  ptz?: Record<string, { presets: string[]; home: string | null }>
 }
 interface Draft {
   id: string | null; name: string; source: Input['source']; key: string; camChannel: string; camType: string
   kind: string; cameraIds: string[]; pre: string; post: string; interval: string; enabled: boolean
+  /** カメラごとの、回してよいプリセット（空白で区切った文字）と、戻す先 */
+  ptz: Record<string, { presets: string; home: string }>
 }
 
 const SOURCE_LABEL: Record<Input['source'], string> = { external: '外部の警報', contact: '接点入力', camera: 'カメラ本体のアラーム' }
@@ -33,6 +36,7 @@ const ERR: Record<string, string> = {
   source_taken: '同じ入力が、もう登録されています。',
   too_many_cameras: '発報の映像の対象にできるカメラは、1 つの施設で 16 台までです。',
   too_many_inputs: '入力の数が上限（64 件）に達しています。',
+  invalid_ptz: 'プリセットの欄を確かめてください（1 台 8 つまで・1 つ 64 文字まで）。',
   guard_option_off: '「発報の映像」のオプションが開いていません。',
 }
 
@@ -45,7 +49,7 @@ const label = 'block text-xs text-ge-ink-3 dark:text-gedink2'
 
 const emptyDraft = (): Draft => ({
   id: null, name: '', source: 'contact', key: '', camChannel: '', camType: 'intrusion_detected',
-  kind: 'intrusion', cameraIds: [], pre: '5', post: '10', interval: '1', enabled: true,
+  kind: 'intrusion', cameraIds: [], pre: '5', post: '10', interval: '1', enabled: true, ptz: {},
 })
 
 function draftOf(i: Input): Draft {
@@ -53,6 +57,7 @@ function draftOf(i: Input): Draft {
   return {
     id: i.id, name: i.name, source: i.source, key: i.source === 'camera' ? '' : i.source_key, camChannel: ch ?? '', camType: typ ?? 'intrusion_detected',
     kind: i.kind, cameraIds: i.camera_ids, pre: String(i.pre_sec), post: String(i.post_sec), interval: String(i.interval_ms / 1000), enabled: i.enabled,
+    ptz: Object.fromEntries(Object.entries(i.ptz ?? {}).map(([cam, v]) => [cam, { presets: v.presets.join(' '), home: v.home ?? '' }])),
   }
 }
 
@@ -97,6 +102,13 @@ export function AlarmInputsSection() {
     const body = {
       name: draft.name.trim(), source: draft.source, source_key: key, kind: draft.kind, camera_ids: draft.cameraIds,
       pre_sec: Number(draft.pre), post_sec: Number(draft.post), interval_ms: Number(draft.interval) * 1000, enabled: draft.enabled,
+      // 映像を出すカメラのぶんだけ送る（選び直して外したカメラのぶんは捨てる）
+      ptz: Object.fromEntries(draft.cameraIds.flatMap((cam) => {
+        const v = draft.ptz[cam]
+        const presets = (v?.presets ?? '').split(/[\s,、]+/).map((x) => x.trim()).filter(Boolean)
+        const home = v?.home.trim() || null
+        return presets.length > 0 || home ? [[cam, { presets, home }]] : []
+      })),
     }
     setBusy(true); setMsg(null)
     const r = draft.id
@@ -250,6 +262,31 @@ export function AlarmInputsSection() {
               ))}
             </div>
           </fieldset>
+
+          {draft.cameraIds.length > 0 && (
+            <fieldset>
+              <legend className={label}>向きを変えられるカメラ（PTZ）だけ: 管制の席が回してよいプリセットと、確認を終えたら戻す先</legend>
+              <div className="mt-1 space-y-1.5">
+                {draft.cameraIds.map((cid) => {
+                  const v = draft.ptz[cid] ?? { presets: '', home: '' }
+                  const set = (patch: Partial<{ presets: string; home: string }>) => setDraft({ ...draft, ptz: { ...draft.ptz, [cid]: { ...v, ...patch } } })
+                  return (
+                    <div key={cid} className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="w-40 truncate">{camName(cid)}</span>
+                      <input aria-label={`${camName(cid)} の回してよいプリセット`} className={input + ' w-56 font-ge-mono'} value={v.presets}
+                        onChange={(e) => set({ presets: e.target.value })} placeholder="回してよい（例 1 2 3）" />
+                      <input aria-label={`${camName(cid)} の戻す先のプリセット`} className={input + ' w-40 font-ge-mono'} maxLength={64} value={v.home}
+                        onChange={(e) => set({ home: e.target.value })} placeholder="戻す先（例 1）" />
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="mt-1 text-xs text-ge-ink-3 dark:text-gedink2">
+                プリセットは、カメラに登録した番号か名前です（空白で区切る・1 台 8 つまで）。固定のカメラは空のままにします。
+                席は、ここに載せたプリセットへだけ回せます。戻す先を空にすると、確認を終えても向きはそのままです。
+              </p>
+            </fieldset>
+          )}
 
           <div className="flex flex-wrap items-end gap-3">
             <div>

@@ -12,6 +12,7 @@ import { invalidInput } from '@/lib/api/invalid-input'
 import { dbErrorCode } from '@/lib/api/db-error'
 import { recordAudit } from '@/lib/admin/audit'
 import { requireGuardAdmin } from '@/lib/guard/admin'
+import { normalizePtz } from '@/lib/guard/ptz'
 import { checkInput, InputFields, INPUT_COLS, notifyGuardConfigChanged, siteCameras, type AlarmInputRow } from '@/lib/guard/alarm-inputs'
 
 export const dynamic = 'force-dynamic'
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
   if (why) return NextResponse.json({ error: why }, { status: why === 'source_taken' || why.startsWith('too_many') ? 409 : 400 })
 
   const { data, error } = await g.svc.from('guard_alarm_inputs')
-    .insert({ tenant_id: g.tenantId, store_id, ...fields })
+    .insert({ tenant_id: g.tenantId, store_id, ...fields, ptz: normalizePtz(fields.ptz, fields.camera_ids) ?? {} })
     .select(INPUT_COLS).single()
   if (error?.code === '23505') return NextResponse.json({ error: 'source_taken' }, { status: 409 })
   if (error || !data) return NextResponse.json({ error: dbErrorCode(error, PATH) }, { status: 500 })
