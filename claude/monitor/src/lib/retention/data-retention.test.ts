@@ -32,7 +32,7 @@ vi.mock('@/lib/aws/rekognition', () => ({
 
 import {
   bcpPathFromUrl, purgeBcpRaw, purgeDeactivatedEmployeeFaces, purgeDeactivatedEmployees,
-  purgeDiagnostics, purgeOlderThan, purgeOrphanEmployeePhotos, purgeUnusedEmployeeFaces, retentionCutoffs, runDataRetention,
+  purgeDiagnostics, purgeGuardFrames, purgeOlderThan, purgeOrphanEmployeePhotos, purgeUnusedEmployeeFaces, retentionCutoffs, runDataRetention,
 } from './data-retention'
 
 const NOW = new Date('2026-11-01T03:30:00Z')
@@ -290,6 +290,52 @@ describe('診断の束 (30 日・2026-12-11)', () => {
     expect(r.targets).toBe(2)
     expect(db.rows('diagnostic_bundles')).toHaveLength(2)
     expect(db.objects.has(`diagnostics/${E1}/${R_ORPHAN}.tar.gz`)).toBe(true)
+  })
+})
+
+describe('警備システムの発報の前後の静止画 (テナントごとの期間・既定 90 日)', () => {
+  const T90 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' // 設定なし = 90 日
+  const T30 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' // 30 日
+  const view = (id: string, tenant: string, days: number, extra: Record<string, unknown> = {}) =>
+    ({ id, tenant_id: tenant, received_at: ago(days), frames_purged_at: null, status: 'closed', result: 'false_alarm', ...extra })
+  const frame = (viewId: string, tenant: string, off: number) =>
+    ({ view_id: viewId, camera_id: 'c1', offset_ms: off, tenant_id: tenant, storage_path: `${tenant}/${viewId}/c1/${off}.jpg`, status: 'completed' })
+  beforeEach(() => {
+    db.rows('guard_settings').push({ tenant_id: T30, alarm_retention_days: 30 })
+    db.rows('guard_alarm_views').push(
+      view('v-old90', T90, 100), view('v-mid90', T90, 60), view('v-old30', T30, 40), view('v-new30', T30, 10),
+      view('v-done', T90, 200, { frames_purged_at: ago(100) }),
+    )
+    for (const [v, t] of [['v-old90', T90], ['v-mid90', T90], ['v-old30', T30], ['v-new30', T30]] as const) {
+      for (const off of [0, 1000]) {
+        db.rows('guard_alarm_frames').push(frame(v, t, off))
+        put(`guard-frames/${t}/${v}/c1/${off}.jpg`)
+      }
+    }
+  })
+
+  it('★期間を過ぎた記録の静止画だけを消し、記録は残して印を付ける', async () => {
+    const r = await purgeGuardFrames(svc(), NOW, false)
+    expect(r.errors).toEqual([])
+    expect(r.deleted).toBe(2)
+    expect(r.objects).toBe(4)
+    expect(db.objects.has(`guard-frames/${T90}/v-old90/c1/0.jpg`)).toBe(false)
+    expect(db.objects.has(`guard-frames/${T30}/v-old30/c1/1000.jpg`)).toBe(false)
+    expect(db.objects.has(`guard-frames/${T90}/v-mid90/c1/0.jpg`)).toBe(true)  // 90 日のテナントの 60 日前
+    expect(db.objects.has(`guard-frames/${T30}/v-new30/c1/0.jpg`)).toBe(true)
+    expect(db.rows('guard_alarm_frames').map((f) => f.view_id).sort()).toEqual(['v-mid90', 'v-mid90', 'v-new30', 'v-new30'])
+    const views = db.rows('guard_alarm_views')
+    expect(views).toHaveLength(5) // 記録は消さない
+    expect(views.find((v) => v.id === 'v-old90')?.frames_purged_at).toBe(NOW.toISOString())
+    expect(views.find((v) => v.id === 'v-old90')?.result).toBe('false_alarm')
+    expect(views.find((v) => v.id === 'v-mid90')?.frames_purged_at).toBeNull()
+  })
+
+  it('dry_run は数えるだけ', async () => {
+    const r = await purgeGuardFrames(svc(), NOW, true)
+    expect(r.targets).toBe(2)
+    expect(db.rows('guard_alarm_frames')).toHaveLength(8)
+    expect(db.objects.has(`guard-frames/${T90}/v-old90/c1/0.jpg`)).toBe(true)
   })
 })
 

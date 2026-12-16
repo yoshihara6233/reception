@@ -134,6 +134,14 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleString('ja-JP', { timeZon
 
 const inputCls = 'w-full rounded border border-slate-300 px-2 py-1 text-xs'
 
+
+/** オプションの表示（エディションの後ろに付ける）。 */
+function optionsText(options: string[]): string {
+  return (options.includes('ai') ? '・AI' : '')
+    + (options.includes('guard_alarm') ? '・発報の映像' : '')
+    + (options.includes('guard_patrol') ? '・遠隔の巡回' : '')
+}
+
 export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSign }: { edges: EdgeOpt[]; rows: LicRow[]; history: HistRow[]; canIssue: boolean; isSuper: boolean; canSign: boolean }) {
   const router = useRouter()
   const [target, setTarget] = useState('')
@@ -148,6 +156,9 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
   const [maxCameras, setMaxCameras] = useState('16')
   const [maxNodes, setMaxNodes] = useState('1')
   const [ai, setAi] = useState(false)
+  // 警備システムのオプション（発報の映像・遠隔の巡回）。G・VMS は、これがあるときだけ機能を名乗る
+  const [guardAlarm, setGuardAlarm] = useState(false)
+  const [guardPatrol, setGuardPatrol] = useState(false)
   const [macs, setMacs] = useState('')
   const [expMode, setExpMode] = useState<'plan' | 'date' | 'none'>('plan')
   const [expDate, setExpDate] = useState('')
@@ -196,6 +207,8 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
     setMaxCameras(String(cur?.maxCameras ?? Math.max(16, e?.cameras ?? 0)))
     setMaxNodes(String(cur?.maxNodes ?? 1))
     setAi(cur?.options.includes('ai') ?? false)
+    setGuardAlarm(cur?.options.includes('guard_alarm') ?? false)
+    setGuardPatrol(cur?.options.includes('guard_patrol') ?? false)
     setMacs(cur?.boundMac ? cur.boundMac.split(',').join('\n') : (e?.mac ?? ''))
     if (cur?.edition === 'standard' || cur?.edition === 'enterprise' || cur?.edition === 'evaluation') setEdition(cur.edition)
   }
@@ -208,7 +221,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
 
   async function issue() {
     if (!target) return
-    const summary = `${org || '（発行先なし）'}・${EDITION_LABEL[edition]}${ai ? '・AI' : ''}・カメラ ${limit(Number(maxCameras))}・サーバ ${limit(Number(maxNodes))}・期限 ${expPreview}`
+    const summary = `${org || '（発行先なし）'}・${EDITION_LABEL[edition]}${ai ? '・AI' : ''}${guardAlarm ? '・発報の映像' : ''}${guardPatrol ? '・遠隔の巡回' : ''}・カメラ ${limit(Number(maxCameras))}・サーバ ${limit(Number(maxNodes))}・期限 ${expPreview}`
     if (!(await askConfirm(`この内容でライセンスキーに署名して発行しますか？\n\n${summary}\n\n発行すると取り消せません（止めるには期限を切ったキーで差し替えます）。${!noEdge ? '\n拠点には 10 分以内に届きます。' : ''}`, { confirmLabel: '署名して発行' }))) return
     setBusy(true); setMsg(null); setErr(null); setWarns([]); setIssuedKey(null)
     try {
@@ -219,7 +232,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
           replace_id: noEdge && replaceId ? replaceId : null,
           site_name: site, kind, org, edition,
           max_cameras: Number(maxCameras) || 0, max_nodes: Number(maxNodes) || 0,
-          options: ai ? ['ai'] : [], macs: macs.split(/[\s,]+/).filter(Boolean),
+          options: [...(ai ? ['ai'] : []), ...(guardAlarm ? ['guard_alarm'] : []), ...(guardPatrol ? ['guard_patrol'] : [])], macs: macs.split(/[\s,]+/).filter(Boolean),
           expires: expMode === 'date' && expDate ? expDate : null, no_expiry: expMode === 'none',
           key_note: keyNote,
           reason, partner, tier: tier || null, plan: plan || null,
@@ -304,7 +317,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
                     <td className="px-4 py-2.5"><div className="font-medium text-slate-900">{r.org ?? '（組織未設定）'}</div>
                       <div className="text-slate-400">{r.edgeId ? `${r.store} / ${r.edge}` : `${r.site ?? '—'}（拠点なし）`}</div></td>
                     <td className="px-4 py-2.5 font-mono">{r.keyId ?? '—'}</td>
-                    <td className="px-4 py-2.5">{r.edition ? (EDITION_LABEL[r.edition] ?? r.edition) : '—'}{r.options.includes('ai') ? '・AI' : ''}</td>
+                    <td className="px-4 py-2.5">{r.edition ? (EDITION_LABEL[r.edition] ?? r.edition) : '—'}{optionsText(r.options)}</td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                       <span className={over ? 'font-bold text-red-700' : ''}>{r.cameras != null ? r.cameras.toLocaleString() : '—'}</span> / {limit(r.maxCameras)}
                       {over && <div className="text-[10px] text-red-700">上限超過</div>}
@@ -445,6 +458,10 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
               </select></label>
             <label className="flex items-end gap-1.5 pb-1 text-xs text-slate-700">
               <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} disabled={!canIssue} /> AI のオプション</label>
+            <label className="flex items-end gap-1.5 pb-1 text-xs text-slate-700">
+              <input type="checkbox" checked={guardAlarm} onChange={(e) => setGuardAlarm(e.target.checked)} disabled={!canIssue} /> 警備システム: 発報の映像</label>
+            <label className="flex items-end gap-1.5 pb-1 text-xs text-slate-700">
+              <input type="checkbox" checked={guardPatrol} onChange={(e) => setGuardPatrol(e.target.checked)} disabled={!canIssue} /> 警備システム: 遠隔の巡回</label>
             <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">カメラ台数（0 = 無制限）</span>
               <input type="number" min={0} max={100000} value={maxCameras} onChange={(e) => setMaxCameras(e.target.value)} disabled={!canIssue} className={inputCls + ' font-mono'} /></label>
             <label className="block text-xs"><span className="mb-1 block font-medium text-slate-600">録画サーバ台数（0 = 無制限）</span>
@@ -474,7 +491,7 @@ export function LicensesClient({ edges, rows, history, canIssue, isSuper, canSig
           <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] md:grid-cols-4">
             <div><dt className="text-slate-500">発行番号</dt><dd className="font-mono">{preview.id}</dd></div>
             <div><dt className="text-slate-500">発行先</dt><dd>{preview.org}</dd></div>
-            <div><dt className="text-slate-500">エディション</dt><dd>{EDITION_LABEL[preview.edition] ?? preview.edition}{preview.options.includes('ai') ? '・AI' : ''}</dd></div>
+            <div><dt className="text-slate-500">エディション</dt><dd>{EDITION_LABEL[preview.edition] ?? preview.edition}{optionsText(preview.options)}</dd></div>
             <div><dt className="text-slate-500">台数</dt><dd className="font-mono tabular-nums">カメラ {limit(preview.max_cameras)}・サーバ {limit(preview.max_nodes)}</dd></div>
             <div><dt className="text-slate-500">発行日時</dt><dd className="font-mono">{preview.issued_at ? fmtTime(preview.issued_at) : '—'}</dd></div>
             <div><dt className="text-slate-500">有効期限</dt><dd className="font-mono">{preview.expires_at ? jstDate(preview.expires_at) : '無期限'}</dd></div>

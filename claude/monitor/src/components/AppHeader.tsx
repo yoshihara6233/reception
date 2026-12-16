@@ -28,7 +28,7 @@ export function AppHeader({
   userName?: string
   onMenuClick?: () => void
   // テナントのオプション機能フラグ。未指定は全表示（後方互換・フェイルオープン）。
-  features?: { patrol: boolean; alarm: boolean; baggage: boolean }
+  features?: { patrol: boolean; alarm: boolean; baggage: boolean; guardAlarm?: boolean; guardPatrol?: boolean }
   // 操作中/所属テナント名。super_admin 未選択時は null。
   tenantName?: string | null
   isSuper?: boolean
@@ -88,6 +88,10 @@ export function AppHeader({
     // PATROL の着地は巡回レポート（利用頻度が最も高い）。ハイライトは /security 配下全体。
     ...(features?.patrol !== false
       ? [{ href: '/security/reports', label: t.nav.security, base: '/security' }] : []),
+    // 警備システム（発報の映像・遠隔の巡回）だけを契約したテナントにも、警備の入口を出す。
+    // 巡回（AI 警備）も契約していれば、上の 1 つにまとまる（警備システムの設定は、その中から開く）
+    ...(features?.patrol === false && (features?.guardAlarm === true || features?.guardPatrol === true)
+      ? [{ href: '/security/guard', label: t.nav.security, base: '/security' }] : []),
     ...(features?.alarm !== false
       ? [{ href: '/alarms', label: 'ALARM' }] : []),
     // 手荷物検査モジュール（M4）。ラベルは ALARM と同様に固定表記。

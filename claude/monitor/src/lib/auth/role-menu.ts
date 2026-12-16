@@ -49,6 +49,9 @@ const NAV_RULES: Record<string, (role: string | null | undefined) => boolean> = 
   '/admin/import':   isTenantAdminOrSuper,
   // 各機能の設定。保存は RLS の can_manage_store・テスト発令は TRIGGER_ROLES で断られる
   '/security/settings': canManage,
+  // 警備システムの設定と記録（席・警備員・発報の入力・確認票）。受け口は requireGuardAdmin
+  '/security/guard':        isTenantAdminOrSuper,
+  '/security/guard/alarms': isTenantAdminOrSuper,
   '/alarms/settings':   canManage,
   '/bcp/test':          canManage,
 }

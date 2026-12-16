@@ -149,6 +149,7 @@ export function AlarmInputsSection() {
           {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <span className="flex-1" />
+        <a className={btn} href="/security/guard/alarms">発報の映像の記録</a>
         <button type="button" className={btn} onClick={() => setDraft(emptyDraft())} disabled={!!draft}>入力を追加</button>
       </div>
       <p className="mt-2 text-xs text-ge-ink-3 dark:text-gedink2">
