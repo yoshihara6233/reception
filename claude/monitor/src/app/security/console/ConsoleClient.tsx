@@ -8,15 +8,17 @@
  * - サーバへは 2 秒ごとに取りに行く（/api/guard/console/poll）。押し出しは使わない
  * - 映像や所見を扱う前に、担当の警備員が社員番号を入れる（暗証番号は使わない）。
  *   入れた直後に氏名を大きく出し、確かめてから効かせる
- * - 発報の映像と巡回の中身は、次の段で足す。いまは骨組み（席・警備員・受信の状態）
+ * - 発報が届いたら、音と通知で知らせ、一覧に出す。映像は AlarmViews.tsx の窓で見る
+ * - 巡回の中身は、次の段で足す
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlarmDialog, AlarmList, type OpenAlarm } from './AlarmViews'
 
 interface Operator { name: string; employee_no: string }
 interface PollState {
   armed: boolean
   operator: Operator | null
-  alarms: { unchecked: number; checking: number; rev: number }
+  alarms: { unchecked: number; checking: number; open: OpenAlarm[] }
   patrols: { waiting: number; rev: number }
 }
 interface Props {
@@ -53,6 +55,11 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
   const [gone, setGone] = useState<string | null>(null) // 席の鍵が通らなくなった理由
   const [dialog, setDialog] = useState(false)
   const [clock, setClock] = useState('')
+  const [openId, setOpenId] = useState<string | null>(null)
+  // 社員番号を入れたあとに開く発報（「担当を入力して開く」を押したとき）
+  const [pendingId, setPendingId] = useState<string | null>(null)
+  // もう知らせた発報。最初の返事の分は鳴らさない（画面を開いた時点で残っていたもの）
+  const known = useRef<Set<string> | null>(null)
   const audio = useRef<AudioContext | null>(null)
   const wake = useRef<{ release: () => Promise<void> } | null>(null)
 
@@ -95,8 +102,21 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
         if (!alive) return
         if (r.status === 401) { setGone(((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'station_bad_key'); return }
         if (!r.ok) throw new Error(String(r.status))
-        setState(await r.json() as PollState)
+        const next = await r.json() as PollState
+        setState(next)
         setFails(0)
+        // 新しく届いた発報を、音と通知で知らせる
+        const ids = next.alarms.open.map((a) => a.id)
+        const fresh = known.current ? next.alarms.open.filter((a) => !known.current!.has(a.id)) : []
+        known.current = new Set(ids)
+        if (fresh.length > 0) {
+          if (audio.current) beep(audio.current, 3)
+          try {
+            if ('Notification' in window && Notification.permission === 'granted') {
+              new Notification('発報', { body: `${fresh[0].store_name} · ${fresh[0].input_name}`, tag: fresh[0].id })
+            }
+          } catch { /* 通知を出せない端末でも、画面と音で知らせる */ }
+        }
       } catch {
         if (alive) setFails((n) => n + 1)
       }
@@ -121,6 +141,11 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
 
   const operator = state?.operator ?? null
   const cut = fails >= FAILS_TO_WARN
+  const openAlarm = (id: string) => {
+    if (operator) { setOpenId(id); return }
+    setPendingId(id)
+    setDialog(true)
+  }
 
   if (gone) {
     return (
@@ -183,9 +208,8 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
 
       <main className="grid flex-1 gap-4 p-4 md:grid-cols-2">
         {options.alarm && (
-          <Panel title="未確認の発報" count={state?.alarms.unchecked ?? 0}>
-            未確認の発報はありません。
-          </Panel>
+          <AlarmList alarms={state?.alarms.open ?? []} total={(state?.alarms.unchecked ?? 0) + (state?.alarms.checking ?? 0)}
+            hasOperator={!!operator} onOpen={openAlarm} />
         )}
         {options.patrol && (
           <Panel title="確認待ちの巡回" count={state?.patrols.waiting ?? 0}>
@@ -199,10 +223,17 @@ export function ConsoleClient({ stationName, options, initialArmed, operatorIdle
         )}
       </main>
 
+      {openId && (
+        <AlarmDialog id={openId} onClose={() => setOpenId(null)}
+          onOperatorLost={() => { setPendingId(openId); setOpenId(null); setState((s) => (s ? { ...s, operator: null } : s)); setDialog(true) }} />
+      )}
       {dialog && (
         <OperatorDialog
-          onClose={() => setDialog(false)}
-          onStarted={(op) => { setState((s) => (s ? { ...s, operator: op } : s)); setDialog(false) }}
+          onClose={() => { setDialog(false); setPendingId(null) }}
+          onStarted={(op) => {
+            setState((s) => (s ? { ...s, operator: op } : s)); setDialog(false)
+            if (pendingId) { setOpenId(pendingId); setPendingId(null) }
+          }}
           idleMin={operatorIdleMin}
         />
       )}
