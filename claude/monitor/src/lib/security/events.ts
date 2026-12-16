@@ -26,6 +26,8 @@ export type SecurityEventKind =
   | 'auth.mfa_failed'       // 多要素の番号の誤り (/api/auth/mfa・/api/account/mfa/verify)
   | 'auth.recovery_failed'  // 再設定の番号の誤り・期限切れ (/api/auth/recovery/verify)
   | 'auth.cross_site'       // 別のサイトからのログインまわりの要求
+  | 'guard.station_denied' // 警備システムの席の鍵が通らなかった (lib/guard/request.ts)
+  | 'guard.enroll_failed'  // 席の登録コードの誤り・期限切れ (/api/guard/station/enroll)
   | 'edge.auth_failed'      // エッジのトークンが合わない・停止したテナント
   | 'kiosk.pin_failed'      // キオスクの PIN の誤り
   | 'kiosk.pin_locked'      // キオスクの PIN のロック

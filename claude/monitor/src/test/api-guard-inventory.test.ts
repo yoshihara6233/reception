@@ -28,6 +28,9 @@ type Guard =
   | 'baggage-role'    // + baggage_manager。requireBaggageRole()
   | 'baggage-store'   // 手荷物検査の店舗スコープ。requireBaggageAccess()
   | 'kiosk'           // iPad キオスクの署名 cookie
+  | 'guard-admin'     // 警備システムの設定。requireGuardAdmin() = テナント管理者以上 + オプションが開いている
+  | 'guard-operator'  // 警備システムの席の鍵 + 社員番号が効いている。requireGuardOperator()（映像・所見）
+  | 'guard-station'   // 警備システムの席の鍵。requireGuardStation()
   | 'edge-view'       // エッジ映像の可視性。requireEdgeViewAccess()
   | 'video-session'   // 遠隔視聴のセッションの本人確認。requireVideoSessionAccess()
   | 'cron'            // CRON_SECRET / x-vercel-cron
@@ -46,6 +49,9 @@ const RULES: [Guard, RegExp][] = [
   ['baggage-role',   /requireBaggageRole\s*\(/],
   ['baggage-store',  /requireBaggageAccess\s*\(/],
   ['kiosk',          /requireKioskStore|requireKioskSession|readKioskSession|KIOSK_COOKIE/],
+  ['guard-admin',    /requireGuardAdmin\s*\(/],
+  ['guard-operator', /requireGuardOperator\s*\(/],
+  ['guard-station',  /requireGuardStation\s*\(/],
   ['edge-view',      /requireEdgeViewAccess/],
   ['video-session',  /requireVideoSessionAccess/],
   ['cron',           /CRON_SECRET|x-vercel-cron/],
@@ -67,6 +73,10 @@ const RULES: [Guard, RegExp][] = [
  *                          同じサイトの JSON だけ・メール 10 回/15 分・IP 30 回/15 分。
  *   /api/auth/recovery/verify : 再設定のメールの番号を確かめる入口。メール 5 回/15 分・IP 20 回/時。
  *
+ *   /api/guard/station/enroll : 警備システムの席の端末に席の鍵を置く入口 (2026-12-16)。席はサインインする
+ *                          利用者ではないので閉じられない。10 字・15 分・1 回かぎりの登録コードと、
+ *                          接続元ごと 10 回/15 分で縛る。オプションが閉じたテナントの席には鍵を置かない。
+ *
  * /api/geocode は 2026-08-09 にログイン必須へ変更して外した。呼び出し元は
  * 認証必須ページのフォームだけで、開けておくと外部(Nominatim)への無料の
  * 踏み台になり、規約超過でこちらの UA/IP が遮断されるリスクがあった。
@@ -77,6 +87,7 @@ const PUBLIC_ALLOWLIST = new Set([
   '/api/auth/reset-link',
   '/api/auth/login',
   '/api/auth/recovery/verify',
+  '/api/guard/station/enroll',
 ])
 
 const API_DIR = fileURLToPath(new URL('../app/api', import.meta.url))
@@ -103,6 +114,15 @@ for (const f of walk(API_DIR).sort()) {
 
 // ---- 貼り付け用 ----
 const EXPECTED: Record<string, Guard> = {
+  // 警備システム（G・VMS の WBS D-2-28）。設定は管理者、席の受け口は席の鍵（サーバの検査だけで守る）
+  '/api/admin/guard/stations': 'guard-admin',
+  '/api/admin/guard/stations/[id]': 'guard-admin',
+  '/api/admin/guard/operators': 'guard-admin',
+  '/api/admin/guard/operators/[id]': 'guard-admin',
+  '/api/admin/guard/settings': 'guard-admin',
+  '/api/guard/station/enroll': 'PUBLIC',
+  '/api/guard/station/state': 'guard-station',
+  '/api/guard/station/operator': 'guard-station',
   '/api/admin/acting-tenant': 'admin',
   '/api/admin/baggage-settings': 'admin',
   '/api/admin/edge-jobs/[id]': 'admin',
