@@ -6,8 +6,10 @@
  * - 一覧（施設・時刻・か所の数）は、2 秒ごとの問い合わせの返事から出す。社員番号が無くても見える
  * - 静止画は、社員番号を入れてから開く。開いたこと・所見・確認したことは、警備員の名前で記録される
  * - ポイントを 1 つずつ見る: 左が今回の 1 枚、右がふだんの様子（基本画像）。所見を選ぶと次のポイントへ進む
+ * - 管理者が「見る場所の枠」を決めたポイントは、両方の絵に同じ枠が重なる
  */
 import { useCallback, useEffect, useState } from 'react'
+import { PatrolPicture, type Region } from '../guard/PatrolPicture'
 
 export interface OpenPatrol {
   id: string; store_name: string; trigger: 'scheduled' | 'manual'; captured_at: string | null; shots: number
@@ -18,7 +20,7 @@ interface Shot {
   point_id: string; point_name: string; camera_name: string; checks: string[]
   status: 'pending' | 'completed' | 'failed'; reason: string | null; captured_at: string | null
   finding: Finding | null; answers: boolean[] | null; finding_note: string | null; checked_by_name: string | null
-  url: string | null; baseline_url: string | null; baseline_period: 'day' | 'night' | null
+  url: string | null; baseline_url: string | null; baseline_period: 'day' | 'night' | null; region: Region | null
 }
 interface Detail {
   run: { id: string; store_name: string; trigger: string; status: string; created_at: string; captured_at: string | null; checking_by_name: string | null }
@@ -33,7 +35,6 @@ const REASON: Record<string, string> = { offline: 'カメラが応答しませ�
 const PERIOD: Record<string, string> = { day: '昼', night: '夜' }
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('ja-JP', { hour12: false }) : '')
-const frame = 'flex aspect-video items-center justify-center overflow-hidden rounded bg-[#0E1013]'
 const dim = 'text-xs text-ge-ink-3 dark:text-gedink2'
 
 /** 確認待ち・確認中の巡回の一覧。 */
@@ -194,21 +195,13 @@ export function PatrolDialog({ id, onClose, onOperatorLost }: { id: string; onCl
                 <div className="mt-3">
                   <div className="grid gap-3 md:grid-cols-2">
                     <figure>
-                      <div className={frame}>
-                        {shot.url
-                          // eslint-disable-next-line @next/next/no-img-element -- 期限つきの番地の絵。最適化の経路を通さない
-                          ? <img src={shot.url} alt={`${shot.point_name} 今回`} className="h-full w-full object-contain" />
-                          : <span className="px-3 text-center text-xs text-[#9AA3AF]">{shot.status === 'failed' ? (REASON[shot.reason ?? ''] ?? '撮れませんでした') : '静止画がありません'}</span>}
-                      </div>
+                      <PatrolPicture src={shot.url} alt={`${shot.point_name} 今回`} region={shot.region}
+                        empty={shot.status === 'failed' ? (REASON[shot.reason ?? ''] ?? '撮れませんでした') : '静止画がありません'} />
                       <figcaption className={'mt-1 ' + dim}>今回 <span className="font-ge-mono tabular-nums">{time(shot.captured_at)}</span> · {shot.camera_name || 'カメラ'}</figcaption>
                     </figure>
                     <figure>
-                      <div className={frame}>
-                        {shot.baseline_url
-                          // eslint-disable-next-line @next/next/no-img-element -- 期限つきの番地の絵。最適化の経路を通さない
-                          ? <img src={shot.baseline_url} alt={`${shot.point_name} 基本画像`} className="h-full w-full object-contain" />
-                          : <span className="px-3 text-center text-xs text-[#9AA3AF]">基本画像は、まだ登録されていません</span>}
-                      </div>
+                      <PatrolPicture src={shot.baseline_url} alt={`${shot.point_name} 基本画像`} region={shot.region}
+                        empty="基本画像は、まだ登録されていません" />
                       <figcaption className={'mt-1 ' + dim}>基本画像{shot.baseline_period ? `（${PERIOD[shot.baseline_period]}）` : ''}</figcaption>
                     </figure>
                   </div>
