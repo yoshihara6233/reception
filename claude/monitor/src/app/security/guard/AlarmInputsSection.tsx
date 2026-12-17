@@ -157,7 +157,7 @@ export function AlarmInputsSection() {
       <section className={card}>
         <h2 className="text-sm font-bold">発報の入力</h2>
         <p className="mt-2 text-sm text-ge-ink-3 dark:text-gedink2">
-          「発報の映像」のオプションを開いた施設がありません。施設の編集の画面で、オプションを開いてください。
+          「発報の映像」のオプションを開いた施設がありません。右上の歯車（設定）→ 拠点 → 施設の「編集」→ 店舗別オプションの「発報の映像（警備システム）」に印を付けて、保存してください。
         </p>
         {msg && <p className="mt-2 text-sm text-ge-ink-3 dark:text-gedink2">{msg}</p>}
       </section>
