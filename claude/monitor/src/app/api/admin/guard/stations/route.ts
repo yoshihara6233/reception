@@ -34,6 +34,9 @@ const Body = z.object({
 export async function POST(req: NextRequest) {
   const g = await requireGuardAdmin()
   if (!g.ok) return g.res
+  // 席の登録コードは、警備会社のテナントの管理者だけが出せる。運営が自分で席を作って、
+  // 管制の画面から静止画や映像を見ること（当社の例外の閲覧の抜け道）を防ぐ
+  if (g.isSuper) return NextResponse.json({ error: 'tenant_admin_only' }, { status: 403 })
   const parsed = Body.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return invalidInput(req, { error: 'invalid_body' }, g.userId)
 
