@@ -83,7 +83,13 @@ export function PatrolRecordsClient() {
     setOpenId(id); setShots(null); setDrawing(null)
     try {
       const r = await fetch(`/api/admin/guard/patrol-runs/${id}`, { cache: 'no-store' })
-      if (!r.ok) { setMsg('巡回の中身を読み出せませんでした。'); setOpenId(null); return }
+      if (!r.ok) {
+        const code = ((await r.json().catch(() => ({}))) as { error?: string }).error
+        setMsg(code === 'support_grant_required'
+          ? '運営は、警備会社の管理者の承認が効いている間だけ、静止画を見られます（警備システムの設定 → 運営の閲覧の承認）。'
+          : '巡回の中身を読み出せませんでした。')
+        setOpenId(null); return
+      }
       setShots(((await r.json()) as { shots: Shot[] }).shots)
     } catch {
       setMsg('巡回の中身を読み出せませんでした。回線を確かめてください。'); setOpenId(null)
