@@ -29,6 +29,7 @@ type Guard =
   | 'baggage-store'   // 手荷物検査の店舗スコープ。requireBaggageAccess()
   | 'kiosk'           // iPad キオスクの署名 cookie
   | 'guard-admin'     // 警備システムの設定。requireGuardAdmin() = テナント管理者以上 + オプションが開いている
+  | 'guard-images'    // 警備システムの静止画。requireGuardImages() = guard-admin + 運営は警備会社の承認が効いている間だけ
   | 'guard-operator'  // 警備システムの席の鍵 + 社員番号が効いている。requireGuardOperator()（映像・所見）
   | 'guard-station'   // 警備システムの席の鍵。requireGuardStation()
   | 'guard-video'     // 席から開いた視聴のセッション。requireGuardVideo() = 席の鍵 + 社員番号 + その席のその警備員のセッション
@@ -50,6 +51,7 @@ const RULES: [Guard, RegExp][] = [
   ['baggage-role',   /requireBaggageRole\s*\(/],
   ['baggage-store',  /requireBaggageAccess\s*\(/],
   ['kiosk',          /requireKioskStore|requireKioskSession|readKioskSession|KIOSK_COOKIE/],
+  ['guard-images',   /requireGuardImages\s*\(/],
   ['guard-admin',    /requireGuardAdmin\s*\(/],
   ['guard-video',    /requireGuardVideo\s*\(/],
   ['guard-operator', /requireGuardOperator\s*\(/],
@@ -125,15 +127,18 @@ const EXPECTED: Record<string, Guard> = {
   '/api/admin/guard/alarm-inputs': 'guard-admin',
   '/api/admin/guard/alarm-inputs/[id]': 'guard-admin',
   '/api/admin/guard/alarm-views': 'guard-admin',
-  '/api/admin/guard/alarm-views/[id]/pdf': 'guard-admin',
+  '/api/admin/guard/alarm-views/[id]/pdf': 'guard-images',
+  '/api/admin/guard/access-log': 'guard-admin',
+  '/api/admin/guard/support-grants': 'guard-admin',
+  '/api/admin/guard/support-grants/[id]': 'guard-admin',
   '/api/admin/guard/patrol-points': 'guard-admin',
   '/api/admin/guard/patrol-points/[id]': 'guard-admin',
   '/api/admin/guard/patrol-points/[id]/baseline': 'guard-admin',
   '/api/admin/guard/patrol-points/[id]/region': 'guard-admin',
   '/api/admin/guard/patrol-schedule': 'guard-admin',
   '/api/admin/guard/patrol-runs': 'guard-admin',
-  '/api/admin/guard/patrol-runs/[id]': 'guard-admin',
-  '/api/admin/guard/patrol-runs/[id]/pdf': 'guard-admin',
+  '/api/admin/guard/patrol-runs/[id]': 'guard-images',
+  '/api/admin/guard/patrol-runs/[id]/pdf': 'guard-images',
   '/api/guard/station/enroll': 'PUBLIC',
   '/api/guard/station/state': 'guard-station',
   '/api/guard/station/operator': 'guard-station',

@@ -9,7 +9,7 @@ import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { invalidInput } from '@/lib/api/invalid-input'
 import { recordAudit } from '@/lib/admin/audit'
-import { requireGuardAdmin } from '@/lib/guard/admin'
+import { requireGuardImages } from '@/lib/guard/admin'
 import { GUARD_FRAMES_BUCKET } from '@/lib/guard/alarms'
 import { ALARM_VIEW_COLS, type AlarmView } from '@/lib/guard/console-alarms'
 import { buildAlarmSheetPdf, pickSheetFrames, type SheetFrame } from '@/lib/guard/alarm-sheet'
@@ -19,7 +19,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await requireGuardAdmin()
+  const g = await requireGuardImages()
   if (!g.ok) return g.res
   if (!g.options.alarm) return NextResponse.json({ error: 'guard_option_off' }, { status: 403 })
   const { id } = await ctx.params
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
   // 先に記録する。記録できないときは、静止画の入った紙を出さない
   const { error: logErr } = await g.svc.from('guard_access_log').insert({
-    tenant_id: g.tenantId, store_id: view.store_id, actor_user_id: g.userId, action: 'alarm_export', view_id: view.id,
+    tenant_id: g.tenantId, store_id: view.store_id, actor_user_id: g.userId, action: 'alarm_export', view_id: view.id, support_grant_id: g.supportGrantId,
   })
   if (logErr) return NextResponse.json({ error: 'log_failed' }, { status: 500 })
 

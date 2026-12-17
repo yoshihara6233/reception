@@ -54,6 +54,7 @@ const NAV_RULES: Record<string, (role: string | null | undefined) => boolean> = 
   '/security/guard/alarms': isTenantAdminOrSuper,
   '/security/guard/patrol':  isTenantAdminOrSuper,
   '/security/guard/patrols': isTenantAdminOrSuper,
+  '/security/guard/access':  isTenantAdminOrSuper,
   '/alarms/settings':   canManage,
   '/bcp/test':          canManage,
 }

@@ -165,7 +165,7 @@ export type PatrolAccessAction = 'patrol_view' | 'patrol_check' | 'patrol_close'
  */
 export async function logPatrolAccess(
   svc: SupabaseClient,
-  e: { tenantId: string; storeId: string; action: PatrolAccessAction; runId: string; stationId?: string; operatorId?: string; actorUserId?: string },
+  e: { tenantId: string; storeId: string; action: PatrolAccessAction; runId: string; stationId?: string; operatorId?: string; actorUserId?: string; supportGrantId?: string | null },
   now: Date = new Date(),
 ): Promise<void> {
   try {
@@ -179,6 +179,7 @@ export async function logPatrolAccess(
     await svc.from('guard_access_log').insert({
       tenant_id: e.tenantId, store_id: e.storeId, station_id: e.stationId ?? null, operator_id: e.operatorId ?? null,
       actor_user_id: e.actorUserId ?? null, action: e.action, run_id: e.runId, accessed_at: now.toISOString(),
+      support_grant_id: e.supportGrantId ?? null,
     })
   } catch { /* 記録の失敗で操作を止めない */ }
 }

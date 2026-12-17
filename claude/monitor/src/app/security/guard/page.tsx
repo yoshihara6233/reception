@@ -13,6 +13,7 @@ import { isTenantAdminOrSuper } from '@/lib/auth/role-menu'
 import { getGuardOptions, guardEnabled } from '@/lib/guard/options'
 import { GuardSettingsClient } from './GuardSettingsClient'
 import { AlarmInputsSection } from './AlarmInputsSection'
+import { SupportGrantSection } from './SupportGrantSection'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,6 +40,7 @@ export default async function GuardSettingsPage() {
   return shell(<>
     <GuardSettingsClient options={options} />
     {options.alarm && <AlarmInputsSection />}
+    <SupportGrantSection />
   </>)
 }
 

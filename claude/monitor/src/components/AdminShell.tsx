@@ -117,7 +117,10 @@ export function getGuardNav(opts?: { guardAlarm?: boolean; guardPatrol?: boolean
     )
   }
   if (opts?.guardAlarm === true || opts?.guardPatrol === true) {
-    items.push({ href: '/security/guard', label: '警備システムの設定', icon: '⚙', exact: true })
+    items.push(
+      { href: '/security/guard/access', label: '閲覧の記録', icon: '☰' },
+      { href: '/security/guard', label: '警備システムの設定', icon: '⚙', exact: true },
+    )
   }
   return items
 }

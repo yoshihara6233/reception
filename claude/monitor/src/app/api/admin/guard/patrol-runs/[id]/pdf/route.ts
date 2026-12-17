@@ -9,7 +9,7 @@ import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { invalidInput } from '@/lib/api/invalid-input'
 import { recordAudit } from '@/lib/admin/audit'
-import { requireGuardAdmin } from '@/lib/guard/admin'
+import { requireGuardImages } from '@/lib/guard/admin'
 import { GUARD_FRAMES_BUCKET } from '@/lib/guard/alarms'
 import { normalizeRegion, periodOf, type PatrolFinding, type PatrolPeriod } from '@/lib/guard/patrols'
 import { PATROL_RUN_COLS, type PatrolRun } from '@/lib/guard/patrol-views'
@@ -26,7 +26,7 @@ type ShotRow = {
 }
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await requireGuardAdmin()
+  const g = await requireGuardImages()
   if (!g.ok) return g.res
   if (!g.options.patrol) return NextResponse.json({ error: 'guard_option_off' }, { status: 403 })
   const { id } = await ctx.params
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
   // 先に記録する。記録できないときは、静止画の入った紙を出さない
   const { error: logErr } = await g.svc.from('guard_access_log').insert({
-    tenant_id: g.tenantId, store_id: run.store_id, actor_user_id: g.userId, action: 'patrol_export', run_id: run.id,
+    tenant_id: g.tenantId, store_id: run.store_id, actor_user_id: g.userId, action: 'patrol_export', run_id: run.id, support_grant_id: g.supportGrantId,
   })
   if (logErr) return NextResponse.json({ error: 'log_failed' }, { status: 500 })
 

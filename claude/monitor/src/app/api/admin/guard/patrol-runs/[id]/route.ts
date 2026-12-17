@@ -5,13 +5,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { invalidInput } from '@/lib/api/invalid-input'
-import { requireGuardAdmin } from '@/lib/guard/admin'
+import { requireGuardImages } from '@/lib/guard/admin'
 import { logPatrolAccess, PATROL_RUN_COLS, patrolShots, type PatrolRun } from '@/lib/guard/patrol-views'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await requireGuardAdmin()
+  const g = await requireGuardImages()
   if (!g.ok) return g.res
   if (!g.options.patrol) return NextResponse.json({ error: 'guard_option_off' }, { status: 403 })
   const { id } = await ctx.params
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     patrolShots(g.svc, run),
     g.svc.from('stores').select('name').eq('id', run.store_id).maybeSingle(),
   ])
-  await logPatrolAccess(g.svc, { tenantId: g.tenantId, storeId: run.store_id, action: 'patrol_view', runId: run.id, actorUserId: g.userId })
+  await logPatrolAccess(g.svc, { tenantId: g.tenantId, storeId: run.store_id, action: 'patrol_view', runId: run.id, actorUserId: g.userId, supportGrantId: g.supportGrantId })
   return NextResponse.json({
     run: {
       id: run.id, store_name: (store as { name?: string } | null)?.name ?? '', trigger: run.trigger, status: run.status,
