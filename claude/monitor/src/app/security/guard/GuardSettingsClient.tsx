@@ -20,6 +20,7 @@ const ERR: Record<string, string> = {
   invalid_body: '入力の形を確かめてください。',
   invalid_ip_entry: '回線の書き方を確かめてください（例 203.0.113.0/28）。',
   station_has_records: 'この席には確認の記録があるため、消せません。止めることはできます。',
+  tenant_admin_only: '席の登録コードは、警備会社のテナントの管理者だけが出せます（運営は出せません）。',
   too_many_stations: '席の数が上限に達しています。',
   too_many_operators: '警備員の数が上限に達しています。',
 }

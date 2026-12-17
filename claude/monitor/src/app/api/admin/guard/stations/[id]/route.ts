@@ -40,6 +40,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   let code: string | null = null
   let expires: string | null = null
+  // 登録コードの出し直しも、テナントの管理者だけ（止めるのは、運営にもできる = 閉じる側の操作）
+  if (b.action === 'reissue' && g.isSuper) return NextResponse.json({ error: 'tenant_admin_only' }, { status: 403 })
   if (b.action === 'reissue' || b.action === 'revoke') {
     // 鍵を止める。席で効いていた社員番号も、次の問い合わせで席の鍵が通らなくなり使えなくなる
     patch.key_hash = null
