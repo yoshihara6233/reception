@@ -292,6 +292,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/edge/bootstrap': 'device-token',
   '/api/edge/config': 'device-token',
   '/api/edge/guard/config': 'device-token',
+  '/api/edge/guard/contacts': 'device-token',
   '/api/edge/guard/alarms': 'device-token',
   '/api/edge/guard/alarms/[viewId]/frames': 'device-token',
   '/api/edge/guard/patrols/[runId]/shots': 'device-token',

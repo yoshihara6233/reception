@@ -13,7 +13,7 @@ import { dbErrorCode } from '@/lib/api/db-error'
 import { recordAudit } from '@/lib/admin/audit'
 import { requireGuardAdmin } from '@/lib/guard/admin'
 import { normalizePtz } from '@/lib/guard/ptz'
-import { checkInput, InputFields, INPUT_COLS, notifyGuardConfigChanged, siteCameras, type AlarmInputRow } from '@/lib/guard/alarm-inputs'
+import { checkInput, InputFields, INPUT_COLS, notifyGuardConfigChanged, siteCameras, siteContacts, type AlarmInputRow } from '@/lib/guard/alarm-inputs'
 
 export const dynamic = 'force-dynamic'
 const PATH = '/api/admin/guard/alarm-inputs'
@@ -32,12 +32,13 @@ export async function GET(req: NextRequest) {
   const storeId = req.nextUrl.searchParams.get('store_id')
   if (!storeId) return NextResponse.json({ stores })
   if (!stores.some((s) => s.id === storeId)) return NextResponse.json({ error: 'not_found' }, { status: 404 })
-  const [{ data, error }, site] = await Promise.all([
+  const [{ data, error }, site, contacts] = await Promise.all([
     g.svc.from('guard_alarm_inputs').select(INPUT_COLS).eq('store_id', storeId).eq('tenant_id', g.tenantId).order('created_at'),
     siteCameras(g.svc, storeId),
+    siteContacts(g.svc, storeId),
   ])
   if (error) return NextResponse.json({ error: dbErrorCode(error, PATH) }, { status: 500 })
-  return NextResponse.json({ stores, inputs: data ?? [], cameras: site.cameras })
+  return NextResponse.json({ stores, inputs: data ?? [], cameras: site.cameras, contacts })
 }
 
 const Body = InputFields.extend({ store_id: z.string().uuid() })

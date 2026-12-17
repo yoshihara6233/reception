@@ -55,6 +55,23 @@ export async function siteCameras(svc: SupabaseClient, storeId: string): Promise
   }
 }
 
+export interface SiteContact { no: number; name: string; enabled: boolean }
+
+/**
+ * この施設の G・VMS が届けた接点入力の一覧（番号の順）。まだ届いていない・表が無いときは空。
+ * 空でも、接点の番号を手で入れれば入力は登録できる（一覧は、選びやすくするためのもの）。
+ */
+export async function siteContacts(svc: SupabaseClient, storeId: string): Promise<SiteContact[]> {
+  try {
+    const { data, error } = await svc.from('guard_site_contacts').select('contact_no, name, enabled')
+      .eq('store_id', storeId).order('contact_no', { ascending: true }).limit(500)
+    if (error) return []
+    return ((data ?? []) as Array<{ contact_no: number; name: string; enabled: boolean }>).map((c) => ({ no: c.contact_no, name: c.name, enabled: c.enabled }))
+  } catch {
+    return []
+  }
+}
+
 /**
  * 保存してよいかの検査。だめなら理由（1 語）を返す。
  * others は、同じ施設のほかの入力（いま直している 1 件を除く）。
