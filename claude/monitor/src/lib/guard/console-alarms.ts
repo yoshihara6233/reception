@@ -21,12 +21,14 @@ export interface OpenAlarm {
   kind: string
   occurred_at: string
   late: boolean
+  /** 試しの発報か */
+  is_test: boolean
   status: 'unchecked' | 'checking'
   checking_by_name: string | null
 }
 
 type ViewRow = {
-  id: string; store_id: string; input_name: string; kind: string; occurred_at: string; late: boolean
+  id: string; store_id: string; input_name: string; kind: string; occurred_at: string; late: boolean; is_test: boolean | null
   status: 'unchecked' | 'checking'; checking_by: string | null
 }
 
@@ -34,7 +36,7 @@ type ViewRow = {
 export async function openAlarms(svc: SupabaseClient, station: AuthedStation): Promise<{ unchecked: number; checking: number; open: OpenAlarm[] }> {
   let q = svc
     .from('guard_alarm_views')
-    .select('id, store_id, input_name, kind, occurred_at, late, status, checking_by')
+    .select('id, store_id, input_name, kind, occurred_at, late, is_test, status, checking_by')
     .eq('tenant_id', station.tenantId)
     .neq('status', 'closed')
     .order('occurred_at', { ascending: true })
@@ -57,7 +59,7 @@ export async function openAlarms(svc: SupabaseClient, station: AuthedStation): P
     checking: rows.filter((r) => r.status === 'checking').length,
     open: head.map((r) => ({
       id: r.id, store_id: r.store_id, store_name: sName.get(r.store_id) ?? '', input_name: r.input_name, kind: r.kind,
-      occurred_at: r.occurred_at, late: r.late, status: r.status,
+      occurred_at: r.occurred_at, late: r.late, is_test: r.is_test === true, status: r.status,
       checking_by_name: r.checking_by ? (oName.get(r.checking_by) ?? null) : null,
     })),
   }
@@ -66,13 +68,13 @@ export async function openAlarms(svc: SupabaseClient, station: AuthedStation): P
 export interface AlarmView {
   id: string; tenant_id: string; store_id: string; input_id: string | null; input_name: string; kind: string
   camera_ids: string[]; pre_sec: number; post_sec: number; interval_ms: number
-  occurred_at: string; received_at: string; late: boolean; frames_done_at: string | null
+  occurred_at: string; received_at: string; late: boolean; is_test?: boolean | null; frames_done_at: string | null
   status: 'unchecked' | 'checking' | 'closed'
   checking_by: string | null; checking_at: string | null
   closed_by: string | null; closed_at: string | null; result: string | null; note: string | null
 }
 export const ALARM_VIEW_COLS =
-  'id, tenant_id, store_id, input_id, input_name, kind, camera_ids, pre_sec, post_sec, interval_ms, occurred_at, received_at, late, frames_done_at, ' +
+  'id, tenant_id, store_id, input_id, input_name, kind, camera_ids, pre_sec, post_sec, interval_ms, occurred_at, received_at, late, is_test, frames_done_at, ' +
   'status, checking_by, checking_at, closed_by, closed_at, result, note'
 
 /** 席が見てよい発報の記録を 1 件引く（ほかのテナント・受け持ちでない施設のものは null）。 */

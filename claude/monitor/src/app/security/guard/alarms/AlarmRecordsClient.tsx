@@ -10,7 +10,7 @@ interface Store { id: string; name: string }
 interface View {
   id: string; store_name: string; input_name: string; kind: string; occurred_at: string; late: boolean; status: string
   checking_by_name: string | null; closed_by_name: string | null; closed_at: string | null
-  result: string | null; note: string | null; frames_purged: boolean
+  result: string | null; note: string | null; frames_purged: boolean; is_test?: boolean
 }
 
 const KIND: Record<string, string> = { intrusion: '侵入', fire: '火災', emergency: '非常', equipment: '設備', other: 'その他' }
@@ -109,6 +109,7 @@ export function AlarmRecordsClient() {
               <tr key={v.id}>
                 <td className={td + ' whitespace-nowrap font-ge-mono text-xs tabular-nums'}>
                   {dt(v.occurred_at)}
+                  {v.is_test && <span className="ml-2 rounded border border-ge-line px-1.5 py-0.5 font-sans text-xs dark:border-gedline">試験</span>}
                   {v.late && <span className="ml-2 rounded bg-[#F6EBDA] px-1.5 py-0.5 font-sans text-xs text-ge-warning dark:bg-[#2B2217]">遅れて受信</span>}
                 </td>
                 <td className={td}>{v.store_name}</td>

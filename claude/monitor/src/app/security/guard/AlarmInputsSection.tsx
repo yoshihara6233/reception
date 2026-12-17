@@ -38,6 +38,9 @@ const ERR: Record<string, string> = {
   too_many_inputs: '入力の数が上限（64 件）に達しています。',
   invalid_ptz: 'プリセットの欄を確かめてください（1 台 8 つまで・1 つ 64 文字まで）。',
   guard_option_off: '「発報の映像」のオプションが開いていません。',
+  input_disabled: '止めている入力は試せません。有効にしてから試してください。',
+  not_supported: 'この施設の G・VMS は、試しの発報に対応していません（つながっていないか、版が古いか、ライセンスにオプションがありません）。',
+  too_many_requests: '試しの発報が続いたため、しばらく受け付けません。1 分ほど待ってください。',
 }
 
 const card = 'rounded-md border border-ge-line bg-white p-4 dark:border-gedline dark:bg-gedbg2'
@@ -128,6 +131,14 @@ export function AlarmInputsSection() {
     void load(storeId)
   }
 
+  const testInput = async (i: Input) => {
+    if (!window.confirm(`入力「${i.name}」の試しの発報を、管制の席へ出します。席では音が鳴り、「試験」の印が付きます。`)) return
+    setBusy(true); setMsg(null)
+    const r = await call(`/api/admin/guard/alarm-inputs/${i.id}/test`, 'POST')
+    setBusy(false)
+    setMsg(r.ok ? '試しの発報の指示を出しました。10 秒ほどで、管制の席と「発報の映像の記録」に出ます。出ないときは、保存から 5 分たっているかを確かめてください。' : r.error)
+  }
+
   const camName = (id: string) => cameras.find((c) => c.id === id)?.name || '（外したカメラ）'
   const keyText = (i: Input) => {
     if (i.source !== 'camera') return i.source_key
@@ -190,6 +201,7 @@ export function AlarmInputsSection() {
                 <td className={td + ' font-ge-mono text-xs tabular-nums'}>前 {i.pre_sec} 秒 · 後 {i.post_sec} 秒 · {i.interval_ms / 1000} 秒ごと</td>
                 <td className={td}>{i.enabled ? '有効' : '止めている'}</td>
                 <td className={td + ' whitespace-nowrap text-right'}>
+                  {i.enabled && <button type="button" className={btn + ' mr-2'} disabled={busy} onClick={() => void testInput(i)}>試しに発報する</button>}
                   <button type="button" className={btn} onClick={() => setDraft(draftOf(i))}>直す</button>
                   <button type="button" className={btn + ' ml-2'} onClick={() => void remove(i)}>消す</button>
                 </td>

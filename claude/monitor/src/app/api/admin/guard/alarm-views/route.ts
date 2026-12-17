@@ -24,7 +24,7 @@ const Query = z.object({
 interface Row {
   id: string; store_id: string; input_name: string; kind: string; occurred_at: string; received_at: string; late: boolean
   status: string; checking_by: string | null; closed_by: string | null; closed_at: string | null; result: string | null
-  note: string | null; frames_purged_at: string | null
+  note: string | null; frames_purged_at: string | null; is_test: boolean | null
 }
 
 export async function GET(req: NextRequest) {
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
 
   let q = g.svc
     .from('guard_alarm_views')
-    .select('id, store_id, input_name, kind, occurred_at, received_at, late, status, checking_by, closed_by, closed_at, result, note, frames_purged_at')
+    .select('id, store_id, input_name, kind, occurred_at, received_at, late, status, checking_by, closed_by, closed_at, result, note, frames_purged_at, is_test')
     .eq('tenant_id', g.tenantId)
     .order('occurred_at', { ascending: false })
     .limit(PAGE + 1)
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
       occurred_at: r.occurred_at, received_at: r.received_at, late: r.late, status: r.status,
       checking_by_name: r.checking_by ? (oName.get(r.checking_by) ?? null) : null,
       closed_by_name: r.closed_by ? (oName.get(r.closed_by) ?? null) : null,
-      closed_at: r.closed_at, result: r.result, note: r.note, frames_purged: r.frames_purged_at !== null,
+      closed_at: r.closed_at, result: r.result, note: r.note, frames_purged: r.frames_purged_at !== null, is_test: r.is_test === true,
     })),
     next_before: rows.length > PAGE ? page[page.length - 1].occurred_at : null,
   }, { headers: { 'cache-control': 'no-store' } })

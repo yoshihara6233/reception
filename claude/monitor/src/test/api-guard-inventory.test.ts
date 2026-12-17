@@ -126,6 +126,7 @@ const EXPECTED: Record<string, Guard> = {
   '/api/admin/guard/settings': 'guard-admin',
   '/api/admin/guard/alarm-inputs': 'guard-admin',
   '/api/admin/guard/alarm-inputs/[id]': 'guard-admin',
+  '/api/admin/guard/alarm-inputs/[id]/test': 'guard-admin',
   '/api/admin/guard/alarm-views': 'guard-admin',
   '/api/admin/guard/alarm-views/[id]/pdf': 'guard-images',
   '/api/admin/guard/access-log': 'guard-admin',
