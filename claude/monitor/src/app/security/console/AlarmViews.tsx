@@ -14,12 +14,12 @@ import { GuardVideo, type GuardVideoKind } from './GuardVideo'
 
 export interface OpenAlarm {
   id: string; store_name: string; input_name: string; kind: string
-  occurred_at: string; late: boolean; status: 'unchecked' | 'checking'; checking_by_name: string | null
+  occurred_at: string; late: boolean; is_test?: boolean; status: 'unchecked' | 'checking'; checking_by_name: string | null
 }
 interface Detail {
   alarm: {
     id: string; store_name: string; input_name: string; kind: string; occurred_at: string; received_at: string
-    late: boolean; frames_done: boolean; pre_sec: number; post_sec: number; interval_ms: number
+    late: boolean; is_test?: boolean; frames_done: boolean; pre_sec: number; post_sec: number; interval_ms: number
     status: 'unchecked' | 'checking' | 'closed'; checking_by_name: string | null
   }
   cameras: Array<{ id: string; name: string; ptz?: string[] }>
@@ -56,6 +56,7 @@ export function AlarmList({ alarms, total, hasOperator, onOpen }: {
               <span className="font-bold">{a.store_name}</span>
               <span>{a.input_name}</span>
               <span className="rounded border border-ge-line px-1.5 py-0.5 text-xs dark:border-gedline">{KIND_LABEL[a.kind] ?? a.kind}</span>
+              {a.is_test && <span className="rounded border border-ge-line px-1.5 py-0.5 text-xs dark:border-gedline">試験</span>}
               {a.late && <span className="rounded bg-[#F6EBDA] px-1.5 py-0.5 text-xs text-ge-warning dark:bg-[#2B2217]">遅れて受信</span>}
               {a.status === 'checking' && (
                 <span className="text-xs text-ge-ink-3 dark:text-gedink2">確認中{a.checking_by_name ? `（${a.checking_by_name}）` : ''}</span>
@@ -177,6 +178,7 @@ export function AlarmDialog({ id, onClose, onOperatorLost }: { id: string; onClo
           <h2 className="text-base font-bold">{a ? `${a.store_name} · ${a.input_name}` : '発報の映像'}</h2>
           {a && <span className="rounded border border-ge-line px-1.5 py-0.5 text-xs dark:border-gedline">{KIND_LABEL[a.kind] ?? a.kind}</span>}
           {a && <span className="font-ge-mono text-xs tabular-nums text-ge-ink-3 dark:text-gedink2">{new Date(a.occurred_at).toLocaleString('ja-JP', { hour12: false })}</span>}
+          {a?.is_test && <span className="rounded border border-ge-line px-1.5 py-0.5 text-xs dark:border-gedline">試験</span>}
           {a?.late && <span className="rounded bg-[#F6EBDA] px-1.5 py-0.5 text-xs text-ge-warning dark:bg-[#2B2217]">遅れて受信</span>}
           <span className="flex-1" />
           <button type="button" onClick={onClose} className="rounded border border-ge-line px-3 py-1 text-sm dark:border-gedline">閉じる</button>

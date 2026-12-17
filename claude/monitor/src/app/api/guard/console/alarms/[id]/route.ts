@@ -44,7 +44,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   return NextResponse.json({
     alarm: {
       id: view.id, store_name: (store as { name?: string } | null)?.name ?? '', input_name: view.input_name, kind: view.kind,
-      occurred_at: view.occurred_at, received_at: view.received_at, late: view.late,
+      occurred_at: view.occurred_at, received_at: view.received_at, late: view.late, is_test: view.is_test === true,
       frames_done: view.frames_done_at !== null,
       pre_sec: view.pre_sec, post_sec: view.post_sec, interval_ms: view.interval_ms,
       status: view.status,

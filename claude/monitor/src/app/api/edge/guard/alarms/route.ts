@@ -23,6 +23,8 @@ const Body = z.object({
   input_id: z.string().uuid(),
   occurred_at: z.string().datetime({ offset: true }),
   frames: z.array(Shot).max(MAX_UPLOADS_PER_CALL).optional(),
+  // 試しの発報（管理者が「試しに発報する」を押した・§17.5 の guard_test_alarm）
+  test: z.boolean().optional(),
 })
 
 const VIEW_COLS = 'id, tenant_id, camera_ids, pre_sec, post_sec, interval_ms'
@@ -61,6 +63,7 @@ export async function POST(req: NextRequest) {
       input_id: i.id, input_name: i.name, kind: i.kind, camera_ids: i.camera_ids,
       pre_sec: i.pre_sec, post_sec: i.post_sec, interval_ms: i.interval_ms,
       site_seq: b.site_seq, occurred_at: occurredAt, late: now - occurred > LATE_MS,
+      ...(b.test === true ? { is_test: true } : {}),
     }).select(VIEW_COLS).maybeSingle()
     // 同時に 2 回届いた（送り直しと重なった）ときは、先に入ったほうを使う
     view = (made as ViewRow | null) ?? (error?.code === '23505' ? await find() : null)
