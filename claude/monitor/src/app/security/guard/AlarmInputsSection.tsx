@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 interface Store { id: string; name: string }
 interface Camera { id: string; name: string; channel: number }
+interface Contact { no: number; name: string; enabled: boolean }
 interface Input {
   id: string; name: string; source: 'external' | 'contact' | 'camera'; source_key: string; kind: string
   camera_ids: string[]; pre_sec: number; post_sec: number; interval_ms: number; enabled: boolean
@@ -80,6 +81,8 @@ export function AlarmInputsSection() {
   const [storeId, setStoreId] = useState('')
   const [inputs, setInputs] = useState<Input[]>([])
   const [cameras, setCameras] = useState<Camera[]>([])
+  // 施設の G・VMS が届けた接点入力の一覧（届いていなければ空 = 番号を手で入れる）
+  const [contacts, setContacts] = useState<Contact[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -92,6 +95,7 @@ export function AlarmInputsSection() {
     if (!sid && st.length > 0) { setStoreId(st[0].id); return }
     setInputs((r.data.inputs as Input[]) ?? [])
     setCameras((r.data.cameras as Camera[]) ?? [])
+    setContacts((r.data.contacts as Contact[]) ?? [])
   }, [])
 
   useEffect(() => {
@@ -141,6 +145,10 @@ export function AlarmInputsSection() {
 
   const camName = (id: string) => cameras.find((c) => c.id === id)?.name || '（外したカメラ）'
   const keyText = (i: Input) => {
+    if (i.source === 'contact') {
+      const c = contacts.find((x) => String(x.no) === i.source_key)
+      return c ? `${c.no}: ${c.name}` : i.source_key
+    }
     if (i.source !== 'camera') return i.source_key
     const [ch, typ] = i.source_key.split('/')
     const cam = cameras.find((c) => String(c.channel) === ch)
@@ -251,6 +259,17 @@ export function AlarmInputsSection() {
                   {Object.keys(CAM_TYPE_LABEL).map((k) => <option key={k} value={k}>{CAM_TYPE_LABEL[k]}</option>)}
                 </select>
               </div>
+            </div>
+          ) : draft.source === 'contact' && contacts.length > 0 ? (
+            <div>
+              <label className={label} htmlFor="gi-contact">接点入力（施設の G・VMS に登録してあるもの）</label>
+              <select id="gi-contact" className={input + ' mt-1 w-full max-w-sm'} value={draft.key} required
+                onChange={(e) => setDraft({ ...draft, key: e.target.value })}>
+                <option value="">選ぶ</option>
+                {/* 一覧に無い番号で登録してある入力（G・VMS で消した接点）も、選んだまま直せるように出す */}
+                {draft.key && !contacts.some((c) => String(c.no) === draft.key) && <option value={draft.key}>{draft.key}（G・VMS の一覧にありません）</option>}
+                {contacts.map((c) => <option key={c.no} value={String(c.no)}>{c.no}: {c.name}{c.enabled ? '' : '（G・VMS で止めています）'}</option>)}
+              </select>
             </div>
           ) : (
             <div>
