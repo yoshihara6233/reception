@@ -12,6 +12,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { enqueueEdgeCommand, QUEUE_PRIORITY } from '@/lib/edge/command-queue'
 import { pickPrimaryEdge } from '@/lib/edge/primary-edge'
+import { hasCapability } from '@/lib/edge/capabilities'
 import { GUARD_FRAMES_BUCKET } from './alarms'
 import { siteCameras } from './alarm-inputs'
 import { getGuardOptions } from './options'
@@ -157,13 +158,14 @@ export interface PointRow {
   checks: string[]; sort: number; enabled: boolean; region: PatrolRegion | null
 }
 
-export type StartError = 'no_points' | 'no_edge' | 'busy' | 'slot_taken' | 'db_error'
+export type StartError = 'no_points' | 'no_edge' | 'not_supported' | 'busy' | 'slot_taken' | 'db_error'
 
 /**
  * 巡回を 1 回始める: 記録を作り、ポイントごとの行を作り、G・VMS へ撮影の指示を出す。
  *
  * - 外したカメラのポイントは撮らない。有効なポイントが 1 つも無ければ始めない。
  * - 撮影中の巡回が残っている施設では始めない（PTZ を取り合わないため）。
+ * - 施設の G・VMS が巡回の撮影を名乗っていなければ始めない（not_supported）。
  * - 決めた時刻の巡回は、同じ施設・同じ時刻で 1 回だけ（表の一意の索引で止まる）。
  */
 export async function startPatrolRun(
@@ -183,10 +185,14 @@ export async function startPatrolRun(
   if (points.length === 0) return { error: 'no_points' }
 
   const { data: edges } = cams.edgeIds.length
-    ? await svc.from('edge_devices').select('id, last_seen_at').in('id', cams.edgeIds)
+    ? await svc.from('edge_devices').select('id, last_seen_at, agent_version, capabilities').in('id', cams.edgeIds)
     : { data: [] }
-  const edge = pickPrimaryEdge((edges ?? []) as Array<{ id: string; last_seen_at: string | null }>)
-  if (!edge?.id) return { error: 'no_edge' }
+  const all = (edges ?? []) as Array<{ id: string; last_seen_at: string | null; agent_version: string | null; capabilities: string[] | null }>
+  if (all.length === 0) return { error: 'no_edge' }
+  // 巡回の撮影を名乗っていない G・VMS（版が古い・ライセンスにオプションが無い）へは、指示を出さない。
+  // 出しても読み飛ばされ、巡回が「撮影中」のまま 20 分残ってしまう
+  const edge = pickPrimaryEdge(all.filter((e) => hasCapability(e, 'guard_patrol')))
+  if (!edge?.id) return { error: 'not_supported' }
 
   const { data: run, error } = await svc.from('guard_patrol_runs').insert({
     tenant_id: site.tenantId, store_id: site.storeId, edge_id: edge.id, trigger: opts.trigger,

@@ -23,6 +23,7 @@ const ERR: Record<string, string> = {
   guard_option_off: '「遠隔の巡回」のオプションが開いていません。',
   no_points: '撮れる警備ポイントがありません。ポイントを登録し、有効にしてください。',
   no_edge: 'この施設の G・VMS が見つかりません。',
+  not_supported: 'この施設の G・VMS は、巡回の撮影に対応していません。G・VMS の版が古いか、ライセンスに「遠隔の巡回」のオプションが入っていません。警備ポイントと時刻の登録はできます。',
   busy: 'この施設は、いま巡回の撮影中です。終わってから試してください。',
 }
 
@@ -140,7 +141,7 @@ export function PatrolSettingsClient() {
     return (
       <section className={card}>
         <p className="text-sm text-ge-ink-3 dark:text-gedink2">
-          「遠隔の巡回」のオプションを開いた施設がありません。施設の編集の画面で、オプションを開いてください。
+          「遠隔の巡回」のオプションを開いた施設がありません。右上の歯車（設定）→ 拠点 → 施設の「編集」→ 店舗別オプションの「遠隔の巡回（警備システム）」に印を付けて、保存してください。
         </p>
         {msg && <p className="mt-2 text-sm text-ge-ink-3 dark:text-gedink2">{msg}</p>}
       </section>
